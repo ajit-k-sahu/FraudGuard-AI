@@ -31,6 +31,7 @@ def create_app(config_name=None):
     if is_production and not app.config.get('TESTING', False):
         INSECURE_SECRETS = {
             'fraudguard-ai-dev-secret-key-38491024-change-in-prod',
+            'fraudguard-production-secret-change-in-real-prod-2026',
             'change-this-secret-key-in-production-use-a-strong-random-hex',
             'change-this-in-production',
             'replace-with-a-very-strong-secret-key',

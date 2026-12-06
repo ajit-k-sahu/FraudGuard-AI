@@ -1,3 +1,7 @@
+# Local / Containerized Stack (Web, PostgreSQL 16, Redis 7)
+# Required environment variables (supply via shell or .env before running `docker compose up`):
+#   SECRET_KEY: strong random key (>= 24 chars), e.g., `python -c "import secrets; print(secrets.token_hex(32))"`
+#   POSTGRES_PASSWORD: password for the PostgreSQL database container
 version: '3.8'
 
 services:
@@ -9,8 +13,8 @@ services:
       - "5000:5000"
     environment:
       - FLASK_ENV=production
-      - SECRET_KEY=fraudguard-production-secret-change-in-real-prod-2026
-      - DATABASE_URL=postgresql://fraudguard_user:fraudguard_pass_2026@db:5432/fraudguard_db
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY environment variable before starting Docker Compose}
+      - DATABASE_URL=postgresql://fraudguard_user:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD environment variable before starting Docker Compose}@db:5432/fraudguard_db
       - REDIS_URL=redis://redis:6379/0
       - RISK_THRESHOLD_LOW=0.30
       - RISK_THRESHOLD_HIGH=0.70
@@ -35,7 +39,7 @@ services:
     restart: always
     environment:
       POSTGRES_USER: fraudguard_user
-      POSTGRES_PASSWORD: fraudguard_pass_2026
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD environment variable before starting Docker Compose}
       POSTGRES_DB: fraudguard_db
     ports:
       - "5432:5432"

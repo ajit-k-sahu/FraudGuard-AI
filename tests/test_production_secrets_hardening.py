@@ -58,6 +58,7 @@ def test_known_placeholder_secret_key_halts_production_startup(monkeypatch):
     insecure_keys = [
         'change-this-secret-key-in-production-use-a-strong-random-hex',
         'fraudguard-ai-dev-secret-key-38491024-change-in-prod',
+        'fraudguard-production-secret-change-in-real-prod-2026',
         'replace-with-a-very-strong-secret-key',
         'change-this-in-production',
     ]
@@ -241,3 +242,21 @@ def test_render_yaml_references_secrets_securely():
     assert 'ADMIN_PASSWORD' in content
     assert 'sync: false' in content
     assert 'name: fraudguard-ai' in content
+
+
+def test_docker_compose_uses_env_interpolation_and_no_hardcoded_secrets():
+    """Test 19: docker-compose.yml requires secrets via env interpolation and omits old hardcoded secrets."""
+    with open('docker-compose.yml', 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    # Old hardcoded placeholder secret key and password must be absent
+    assert 'fraudguard-production-secret-change-in-real-prod-2026' not in content
+    assert 'fraudguard_pass_2026' not in content
+
+    # Required secrets must use Docker Compose error-on-missing interpolation
+    assert '${SECRET_KEY:?' in content
+    assert '${POSTGRES_PASSWORD:?' in content
+
+    # Preserve PostgreSQL & Redis connectivity declarations
+    assert 'postgresql://fraudguard_user:' in content
+    assert 'REDIS_URL=redis://redis:6379/0' in content
