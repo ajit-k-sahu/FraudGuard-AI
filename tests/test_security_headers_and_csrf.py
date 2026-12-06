@@ -10,7 +10,7 @@ import pytest
 from flask_wtf.csrf import generate_csrf
 from app import create_app
 from app.extensions import db
-from app.models import User, Transaction
+from app.models import User, Transaction, Prediction, FraudAlert
 
 
 def test_http_security_headers_present_on_responses(client):
@@ -282,3 +282,208 @@ def test_recruiter_demo_prediction_without_csrf_or_cookies(client, app):
     with app.app_context():
         count_after = Transaction.query.count()
         assert count_after == count_before
+
+
+@pytest.fixture
+def csrf_enabled_app(app):
+    """Temporarily enables WTF_CSRF_ENABLED for isolated CSRF enforcement tests."""
+    prev = app.config.get('WTF_CSRF_ENABLED', False)
+    app.config['WTF_CSRF_ENABLED'] = True
+    try:
+        yield app
+    finally:
+        app.config['WTF_CSRF_ENABLED'] = prev
+
+
+def test_cookie_authenticated_api_predict_missing_csrf_rejected(csrf_enabled_app):
+    """Cookie-authenticated single prediction without X-CSRFToken is rejected (400) with zero DB writes."""
+    c = csrf_enabled_app.test_client()
+    login_res = c.post('/api/v1/auth/login', json={'email': 'analyst@test.com', 'password': 'AnalystPass123!'})
+    assert login_res.status_code == 200
+
+    with csrf_enabled_app.app_context():
+        txns_before = Transaction.query.count()
+        preds_before = Prediction.query.count()
+        alerts_before = FraudAlert.query.count()
+
+    # Deliberately omit X-CSRFToken, Origin, and Sec-Fetch-Site headers
+    res = c.post('/api/v1/predict', json={
+        'amount': 45000.0,
+        'transaction_type': 'Transfer',
+        'location': 'Cross-Border (Unusual)',
+        'device': 'New / Unrecognized Device',
+        'frequency_24h': 15,
+        'account_age_days': 2
+    })
+    assert res.status_code == 400
+    data = res.get_json()
+    assert data['success'] is False
+    assert 'CSRF token' in data['error']
+
+    with csrf_enabled_app.app_context():
+        assert Transaction.query.count() == txns_before
+        assert Prediction.query.count() == preds_before
+        assert FraudAlert.query.count() == alerts_before
+
+
+def test_cookie_authenticated_api_batch_missing_csrf_rejected(csrf_enabled_app):
+    """Cookie-authenticated batch prediction without X-CSRFToken is rejected (400) with zero DB writes."""
+    c = csrf_enabled_app.test_client()
+    login_res = c.post('/api/v1/auth/login', json={'email': 'analyst@test.com', 'password': 'AnalystPass123!'})
+    assert login_res.status_code == 200
+
+    with csrf_enabled_app.app_context():
+        txns_before = Transaction.query.count()
+        preds_before = Prediction.query.count()
+        alerts_before = FraudAlert.query.count()
+
+    # Deliberately omit X-CSRFToken, Origin, and Sec-Fetch-Site headers
+    res = c.post('/api/v1/predict/batch', json={
+        'transactions': [
+            {'amount': 120.0, 'transaction_type': 'Payment'},
+            {'amount': 85000.0, 'transaction_type': 'Transfer', 'frequency_24h': 15, 'account_age_days': 2}
+        ]
+    })
+    assert res.status_code == 400
+    data = res.get_json()
+    assert data['success'] is False
+    assert 'CSRF token' in data['error']
+
+    with csrf_enabled_app.app_context():
+        assert Transaction.query.count() == txns_before
+        assert Prediction.query.count() == preds_before
+        assert FraudAlert.query.count() == alerts_before
+
+
+def test_cookie_authenticated_api_blocks_null_and_malformed_origin(csrf_enabled_app):
+    """Origin: null, empty Origin, and malformed Origin values are rejected (403) without Sec-Fetch-Site."""
+    c = csrf_enabled_app.test_client()
+    login_res = c.post('/api/v1/auth/login', json={'email': 'analyst@test.com', 'password': 'AnalystPass123!'})
+    assert login_res.status_code == 200
+    valid_csrf = login_res.get_json()['csrf_token']
+
+    for bad_origin in ['null', 'NULL', '', 'not-a-valid-url', 'javascript:alert(1)']:
+        res_single = c.post(
+            '/api/v1/predict',
+            json={'amount': 250.0, 'transaction_type': 'Payment'},
+            headers={'Origin': bad_origin, 'X-CSRFToken': valid_csrf}
+        )
+        assert res_single.status_code == 403
+        assert 'Cross-origin' in res_single.get_json()['error']
+
+        res_batch = c.post(
+            '/api/v1/predict/batch',
+            json={'transactions': [{'amount': 250.0, 'transaction_type': 'Payment'}]},
+            headers={'Origin': bad_origin, 'X-CSRFToken': valid_csrf}
+        )
+        assert res_batch.status_code == 403
+        assert 'Cross-origin' in res_batch.get_json()['error']
+
+
+def test_cookie_authenticated_api_valid_csrf_allows_single_and_batch(csrf_enabled_app):
+    """Valid X-CSRFToken and X-CSRF-Token headers allow cookie-authenticated single and batch predictions."""
+    c = csrf_enabled_app.test_client()
+    login_res = c.post('/api/v1/auth/login', json={'email': 'analyst@test.com', 'password': 'AnalystPass123!'})
+    assert login_res.status_code == 200
+    valid_csrf = login_res.get_json()['csrf_token']
+
+    with csrf_enabled_app.app_context():
+        analyst = User.query.filter_by(email='analyst@test.com').first()
+        count_before = Transaction.query.filter_by(user_id=analyst.id).count()
+
+    res_single = c.post(
+        '/api/v1/predict',
+        json={'amount': 210.0, 'transaction_type': 'Purchase'},
+        headers={'X-CSRFToken': valid_csrf}
+    )
+    assert res_single.status_code == 201
+    assert res_single.get_json()['success'] is True
+    assert res_single.get_json()['data']['is_demo'] is False
+
+    res_batch = c.post(
+        '/api/v1/predict/batch',
+        json={'transactions': [{'amount': 310.0, 'transaction_type': 'Payment'}]},
+        headers={'X-CSRF-Token': valid_csrf}
+    )
+    assert res_batch.status_code == 200
+    assert res_batch.get_json()['success'] is True
+    assert res_batch.get_json()['is_demo'] is False
+
+    with csrf_enabled_app.app_context():
+        count_after = Transaction.query.filter_by(user_id=analyst.id).count()
+        assert count_after == count_before + 2
+
+
+def test_bearer_token_api_writes_work_without_csrf_when_enabled(csrf_enabled_app):
+    """Programmatic Bearer-token writes succeed without CSRF tokens or cookies when CSRF is enabled."""
+    auth_client = csrf_enabled_app.test_client()
+    login_res = auth_client.post('/api/v1/auth/login', json={
+        'email': 'analyst@test.com',
+        'password': 'AnalystPass123!'
+    })
+    assert login_res.status_code == 200
+    bearer_token = login_res.get_json()['token']
+
+    api_client = csrf_enabled_app.test_client()
+    headers = {'Authorization': f'Bearer {bearer_token}'}
+
+    res_single = api_client.post('/api/v1/predict', json={'amount': 500.0, 'transaction_type': 'Transfer'}, headers=headers)
+    assert res_single.status_code == 201
+    assert res_single.get_json()['data']['is_demo'] is False
+
+    res_batch = api_client.post(
+        '/api/v1/predict/batch',
+        json={'transactions': [{'amount': 75.0, 'transaction_type': 'Payment'}]},
+        headers=headers
+    )
+    assert res_batch.status_code == 200
+    assert res_batch.get_json()['is_demo'] is False
+
+
+def test_invalid_bearer_token_rejected_with_401(csrf_enabled_app):
+    """Invalid or tampered Bearer tokens are rejected with HTTP 401 on API write endpoints."""
+    c = csrf_enabled_app.test_client()
+    bad_headers = {'Authorization': 'Bearer invalid.tampered.token'}
+
+    res_single = c.post('/api/v1/predict', json={'amount': 100.0, 'transaction_type': 'Payment'}, headers=bad_headers)
+    assert res_single.status_code == 401
+    assert res_single.get_json()['success'] is False
+
+    res_batch = c.post(
+        '/api/v1/predict/batch',
+        json={'transactions': [{'amount': 100.0, 'transaction_type': 'Payment'}]},
+        headers=bad_headers
+    )
+    assert res_batch.status_code == 401
+    assert res_batch.get_json()['success'] is False
+
+
+def test_unauthenticated_demo_api_works_without_csrf_when_enabled(csrf_enabled_app):
+    """Unauthenticated demo single and batch predictions work without CSRF tokens and do not persist to DB."""
+    c = csrf_enabled_app.test_client()
+    with csrf_enabled_app.app_context():
+        txns_before = Transaction.query.count()
+        preds_before = Prediction.query.count()
+        alerts_before = FraudAlert.query.count()
+
+    res_single = c.post('/api/v1/predict', json={
+        'amount': 48000.0,
+        'transaction_type': 'Transfer',
+        'location': 'Cross-Border (Unusual)',
+        'device': 'New / Unrecognized Device',
+        'frequency_24h': 15,
+        'account_age_days': 2
+    })
+    assert res_single.status_code == 201
+    assert res_single.get_json()['data']['is_demo'] is True
+
+    res_batch = c.post('/api/v1/predict/batch', json={
+        'transactions': [{'amount': 65.0, 'transaction_type': 'Payment'}]
+    })
+    assert res_batch.status_code == 200
+    assert res_batch.get_json()['is_demo'] is True
+
+    with csrf_enabled_app.app_context():
+        assert Transaction.query.count() == txns_before
+        assert Prediction.query.count() == preds_before
+        assert FraudAlert.query.count() == alerts_before

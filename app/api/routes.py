@@ -40,9 +40,12 @@ def api_auth_and_csrf_guard():
        without ambient browser session cookies (immune to CSRF).
     2. Cookie-Authenticated CSRF Protection:
        Protects state-changing requests against Cross-Site Request Forgery:
-       - Rejects cross-origin state changes (Origin mismatch or Sec-Fetch-Site: cross-site).
-       - Validates X-CSRFToken / csrf_token if provided.
+       - Rejects cross-origin state changes (Origin mismatch/null/malformed or Sec-Fetch-Site: cross-site).
+       - Requires a valid X-CSRFToken / X-CSRF-Token for cookie-authenticated sessions.
+       - Validates X-CSRFToken / X-CSRF-Token if provided.
     """
+    used_bearer_auth = False
+
     # 1. Bearer Token Auth (for programmatic API consumers)
     auth_header = request.headers.get('Authorization', '')
     if auth_header.startswith('Bearer '):
@@ -50,6 +53,7 @@ def api_auth_and_csrf_guard():
         user = verify_api_token(token)
         if user and user.is_active:
             login_user(user, remember=False)
+            used_bearer_auth = True
         else:
             return jsonify({
                 'success': False,
@@ -59,8 +63,8 @@ def api_auth_and_csrf_guard():
 
     # 2. State-changing methods CSRF protection
     if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
-        # API login endpoint validates credentials in body; does not need prior CSRF token
-        if request.endpoint == 'api.api_login':
+        # API login endpoint validates credentials in body; explicit Bearer token auth is immune to CSRF
+        if request.endpoint == 'api.api_login' or used_bearer_auth:
             return None
 
         # Check for cross-origin indicators
@@ -68,11 +72,20 @@ def api_auth_and_csrf_guard():
         sec_fetch_site = request.headers.get('Sec-Fetch-Site')
 
         is_cross_site = (sec_fetch_site == 'cross-site')
-        if origin:
+        if origin is not None:
             from urllib.parse import urlparse
-            origin_host = urlparse(origin).netloc
-            if origin_host and origin_host != request.host:
+            origin_clean = origin.strip()
+            if not origin_clean or origin_clean.lower() == 'null':
                 is_cross_site = True
+            else:
+                parsed_origin = urlparse(origin_clean)
+                origin_host = parsed_origin.netloc
+                if (
+                    parsed_origin.scheme.lower() not in ('http', 'https')
+                    or not origin_host
+                    or origin_host != request.host
+                ):
+                    is_cross_site = True
 
         # Block cross-site state-changing requests
         if is_cross_site:
@@ -87,12 +100,29 @@ def api_auth_and_csrf_guard():
                 'status': 403
             }), 403
 
-        # If a CSRF token header is provided, validate it
+        # Require and validate CSRF token for cookie-authenticated sessions when CSRF is enabled
         csrf_token = request.headers.get('X-CSRFToken') or request.headers.get('X-CSRF-Token')
+        if current_user.is_authenticated and current_app.config.get('WTF_CSRF_ENABLED', True) and not csrf_token:
+            log_audit_event(
+                'CSRF_ATTACK_BLOCKED',
+                current_user.id,
+                f"Blocked cookie-authenticated {request.method} to {request.path} missing CSRF token"
+            )
+            return jsonify({
+                'success': False,
+                'error': 'Missing CSRF token. Cookie-authenticated API requests require X-CSRFToken.',
+                'status': 400
+            }), 400
+
         if csrf_token:
             try:
                 validate_csrf(csrf_token)
             except Exception:
+                log_audit_event(
+                    'CSRF_ATTACK_BLOCKED',
+                    current_user.id if current_user.is_authenticated else None,
+                    f"Blocked {request.method} to {request.path} with invalid or expired CSRF token"
+                )
                 return jsonify({
                     'success': False,
                     'error': 'Invalid or expired CSRF token.',
