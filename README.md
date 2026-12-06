@@ -173,18 +173,18 @@ The project follows a standard Model-View-Controller (MVC) pattern with dedicate
 
 ```mermaid
 flowchart TD
-    subgraph Client Tier
+    subgraph client_tier["Client Tier"]
         Browser["Desktop & Mobile Web Browser"]
         APIClient["Financial Core / REST API Client"]
     end
 
-    subgraph Gateway & Middleware Tier
+    subgraph gateway_middleware_tier["Gateway & Middleware Tier"]
         ProxyFix["Werkzeug ProxyFix (Reverse Proxy Trust)"]
         RateLimiter["Flask-Limiter (Redis-Backed Multi-Worker Storage)"]
         CSRFGuard["CSRF Protection & Security Headers Layer"]
     end
 
-    subgraph Routing & Controller Tier
+    subgraph routing_controller_tier["Routing & Controller Tier"]
         BPAuth["/auth - Authentication & One-Click Demo"]
         BPDash["/ - Executive Analytics Dashboard"]
         BPTxn["/transactions - Real-time & Batch Analysis"]
@@ -195,7 +195,7 @@ flowchart TD
         BPAPI["/api/v1 - REST API & Health Telemetry"]
     end
 
-    subgraph Service Tier (Business Logic)
+    subgraph service_tier["Service Tier (Business Logic)"]
         PredService["PredictionService (Pipeline Orchestrator)"]
         AnalyticsService["AnalyticsService (SQL Metric Aggregator)"]
         MLService["MLService (Singleton Model Manager)"]
@@ -203,13 +203,13 @@ flowchart TD
         AuditLogger["log_audit_event() (Security Audit Trail)"]
     end
 
-    subgraph Machine Learning Pipeline
+    subgraph ml_pipeline["Machine Learning Pipeline"]
         PipelineArtifact["pipeline.joblib (120-Tree Random Forest)"]
         FeatureEngine["Custom Preprocessor & Ratio Transformer"]
         ModelMeta["model_metadata.json (Metrics & Thresholds)"]
     end
 
-    subgraph Persistence Layer
+    subgraph persistence_layer["Persistence Layer"]
         DB[("Relational Database (PostgreSQL / SQLite)")]
         Users["users"]
         Transactions["transactions"]
