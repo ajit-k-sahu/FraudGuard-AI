@@ -18,6 +18,14 @@ import os
 import pytest
 from app.extensions import db
 from app.models import User
+from app.services.demo_service import DemoService
+from scripts.seed_demo_data import seed_database
+
+
+@pytest.fixture(autouse=True)
+def setup_baseline_data(app):
+    """Ensure baseline demonstration transactions exist for ephemeral user cloning."""
+    seed_database(app=app)
 
 def test_login_page_does_not_expose_admin_credentials(client):
     """Ensure the public login page does not display administrator or plaintext passwords."""
@@ -73,49 +81,37 @@ def test_production_admin_seeding_fails_safely_without_password(monkeypatch):
 
 def test_demo_account_cannot_change_password(app):
     """Verify demo account is blocked from changing password via profile settings."""
-    with app.app_context():
-        # Ensure demo user exists
-        demo = User.query.filter_by(email='analyst@bank.com').first()
-        if not demo:
-            demo = User(name='Alex Mercer (Fraud Analyst)', email='analyst@bank.com', role='user', is_active_account=True)
-            demo.set_password('AnalystPass123!')
-            db.session.add(demo)
-            db.session.commit()
-        demo_id = demo.id
-
     client = app.test_client()
-    login_res = client.post('/auth/login', data={'email': 'analyst@bank.com', 'password': 'AnalystPass123!'}, follow_redirects=True)
+    login_res = client.post('/auth/demo-login', follow_redirects=True)
     assert login_res.status_code == 200
+
+    with app.app_context():
+        demo = User.query.filter_by(is_ephemeral=True).first()
+        assert demo is not None
+        demo_id = demo.id
+        demo_name = demo.name
 
     # Attempt to change password
     res = client.post('/profile/', data={
-        'name': 'Alex Mercer (Fraud Analyst)',
-        'current_password': 'AnalystPass123!',
+        'name': demo_name,
+        'current_password': 'AnyPassword123!',
         'new_password': 'NewHackedPassword999!',
         'confirm_new_password': 'NewHackedPassword999!'
     }, follow_redirects=True)
     assert res.status_code == 200
     assert "Password modifications are disabled on public demonstration accounts" in res.get_data(as_text=True)
 
-    with app.app_context():
-        updated_demo = User.query.get(demo_id)
-        assert updated_demo.check_password('AnalystPass123!') is True
-        assert updated_demo.check_password('NewHackedPassword999!') is False
-
 
 def test_demo_account_cannot_change_name_or_identity(app):
     """Verify demo account is blocked from modifying its display name."""
-    with app.app_context():
-        demo = User.query.filter_by(email='analyst@bank.com').first()
-        if not demo:
-            demo = User(name='Alex Mercer (Fraud Analyst)', email='analyst@bank.com', role='user', is_active_account=True)
-            demo.set_password('AnalystPass123!')
-            db.session.add(demo)
-            db.session.commit()
-        demo_id = demo.id
-
     client = app.test_client()
-    client.post('/auth/login', data={'email': 'analyst@bank.com', 'password': 'AnalystPass123!'}, follow_redirects=True)
+    login_res = client.post('/auth/demo-login', follow_redirects=True)
+    assert login_res.status_code == 200
+
+    with app.app_context():
+        demo = User.query.filter_by(is_ephemeral=True).first()
+        demo_id = demo.id
+        original_name = demo.name
 
     # Attempt to change display name
     res = client.post('/profile/', data={
@@ -129,7 +125,7 @@ def test_demo_account_cannot_change_name_or_identity(app):
 
     with app.app_context():
         updated_demo = User.query.get(demo_id)
-        assert updated_demo.name == 'Alex Mercer (Fraud Analyst)'
+        assert updated_demo.name == original_name
 
 
 def test_ordinary_user_can_update_profile_and_password(app):
@@ -159,14 +155,9 @@ def test_ordinary_user_can_update_profile_and_password(app):
 
 
 def test_admin_cannot_deactivate_demo_account(app):
-    """Verify administrator cannot deactivate the primary demonstration account."""
+    """Verify administrator cannot deactivate demonstration accounts."""
     with app.app_context():
-        demo = User.query.filter_by(email='analyst@bank.com').first()
-        if not demo:
-            demo = User(name='Alex Mercer (Fraud Analyst)', email='analyst@bank.com', role='user', is_active_account=True)
-            demo.set_password('AnalystPass123!')
-            db.session.add(demo)
-            db.session.commit()
+        demo = DemoService.create_ephemeral_demo_user()
         demo_id = demo.id
 
     admin_client = app.test_client()
@@ -212,16 +203,8 @@ def test_admin_can_deactivate_and_reactivate_ordinary_user(app):
 
 def test_demo_account_cannot_access_admin_endpoints(app):
     """Verify demo account cannot access administrator routes (HTTP 403 Forbidden)."""
-    with app.app_context():
-        demo = User.query.filter_by(email='analyst@bank.com').first()
-        if not demo:
-            demo = User(name='Alex Mercer (Fraud Analyst)', email='analyst@bank.com', role='user', is_active_account=True)
-            demo.set_password('AnalystPass123!')
-            db.session.add(demo)
-            db.session.commit()
-
     client = app.test_client()
-    client.post('/auth/login', data={'email': 'analyst@bank.com', 'password': 'AnalystPass123!'}, follow_redirects=True)
+    client.post('/auth/demo-login', follow_redirects=True)
 
     assert client.get('/admin/').status_code == 403
     assert client.get('/admin/audit-logs').status_code == 403

@@ -96,9 +96,9 @@ class Config:
     
     # Demo Data & Shared Account Configuration
     DEMO_MODE = os.environ.get('DEMO_MODE', 'True').lower() in ('true', '1', 't')
-    DEMO_USER_EMAIL = os.environ.get('DEMO_USER_EMAIL', 'analyst@bank.com').lower().strip()
+    DEMO_USER_EMAIL = os.environ.get('DEMO_USER_EMAIL', '').lower().strip()
     DEMO_ACCOUNTS = {
-        e.lower().strip() for e in os.environ.get('DEMO_ACCOUNTS', 'analyst@bank.com').split(',') if e.strip()
+        e.lower().strip() for e in os.environ.get('DEMO_ACCOUNTS', '').split(',') if e.strip()
     }
     DEMO_SESSION_LIFETIME_HOURS = int(os.environ.get('DEMO_SESSION_LIFETIME_HOURS', 2))
     DEMO_SESSION_TTL_SECONDS = DEMO_SESSION_LIFETIME_HOURS * 3600

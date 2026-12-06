@@ -29,18 +29,18 @@ from app.services.demo_service import DemoService
 
 @pytest.fixture
 def baseline_demo_data(app):
-    """Seeds baseline demo data for the permanent demo analyst account in the test database."""
+    """Seeds baseline demo data for the template account in the test database."""
     with app.app_context():
-        demo_analyst = User.query.filter_by(email='analyst@bank.com').first()
+        demo_analyst = User.query.filter_by(email='template_user@test.com').first()
         if not demo_analyst:
             demo_analyst = User(
-                name='Alex Mercer (Fraud Analyst)',
-                email='analyst@bank.com',
+                name='Template Analyst',
+                email='template_user@test.com',
                 role='user',
                 is_active_account=True,
                 is_ephemeral=False
             )
-            demo_analyst.set_password('AnalystPass123!')
+            demo_analyst.set_password('TemplatePass123!')
             db.session.add(demo_analyst)
             db.session.commit()
 
@@ -264,11 +264,11 @@ def test_non_expired_ephemeral_users_preserved(app, baseline_demo_data):
 
 
 def test_permanent_users_never_deleted(app, baseline_demo_data):
-    """Test 10: Permanent analyst and administrator accounts are never deleted."""
+    """Test 10: Non-ephemeral user and administrator accounts are never deleted."""
     with app.app_context():
         admin = User.query.filter_by(email='admin@test.com').first()
         analyst = User.query.filter_by(email='analyst@test.com').first()
-        demo_analyst = User.query.filter_by(email='analyst@bank.com').first()
+        demo_analyst = User.query.filter_by(email='template_user@test.com').first()
 
         # Artificially age permanent accounts past 100 days
         ancient_date = datetime.utcnow() - timedelta(days=100)
@@ -282,7 +282,7 @@ def test_permanent_users_never_deleted(app, baseline_demo_data):
         # Permanent accounts must still exist
         assert User.query.filter_by(email='admin@test.com').first() is not None
         assert User.query.filter_by(email='analyst@test.com').first() is not None
-        assert User.query.filter_by(email='analyst@bank.com').first() is not None
+        assert User.query.filter_by(email='template_user@test.com').first() is not None
 
 
 def test_cleanup_removes_all_associated_records(app, baseline_demo_data):

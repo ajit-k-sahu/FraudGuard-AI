@@ -34,18 +34,18 @@ from app.services.demo_service import DemoService
 
 @pytest.fixture
 def baseline_demo_data(app):
-    """Seeds approved baseline demo data on the permanent analyst account in the test database."""
+    """Seeds approved baseline demo data on the template account in the test database."""
     with app.app_context():
-        demo_analyst = User.query.filter_by(email='analyst@bank.com').first()
+        demo_analyst = User.query.filter_by(email='template_user@test.com').first()
         if not demo_analyst:
             demo_analyst = User(
-                name='Alex Mercer (Fraud Analyst)',
-                email='analyst@bank.com',
+                name='Template Analyst',
+                email='template_user@test.com',
                 role='user',
                 is_active_account=True,
                 is_ephemeral=False
             )
-            demo_analyst.set_password('AnalystPass123!')
+            demo_analyst.set_password('TemplatePass123!')
             db.session.add(demo_analyst)
             db.session.commit()
 
@@ -289,16 +289,16 @@ def test_expired_demo_sessions_rejected(app, baseline_demo_data):
 
 
 def test_permanent_analyst_and_administrator_login_continue_working(app, baseline_demo_data):
-    """Test 12: Permanent analyst and administrator login continue working via standard login."""
+    """Test 12: Standard user and administrator login continue working via standard login."""
     client = app.test_client()
 
-    # Analyst login
+    # Standard analyst user login
     res_analyst = client.post('/auth/login', data={
-        'email': 'analyst@bank.com',
-        'password': 'AnalystPass123!'
+        'email': 'template_user@test.com',
+        'password': 'TemplatePass123!'
     }, follow_redirects=True)
     assert res_analyst.status_code == 200
-    assert "Alex Mercer" in res_analyst.get_data(as_text=True)
+    assert "Template Analyst" in res_analyst.get_data(as_text=True)
 
     client.get('/auth/logout', follow_redirects=True)
     g.pop('_login_user', None)

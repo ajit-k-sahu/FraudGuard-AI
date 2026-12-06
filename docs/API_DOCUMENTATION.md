@@ -29,8 +29,8 @@ Authenticates an external client or analyst service and verifies active credenti
 - **Request Body:**
 ```json
 {
-  "email": "analyst@bank.com",
-  "password": "AnalystPass123!"
+  "email": "analyst@example.com",
+  "password": "<your_account_password>"
 }
 ```
 - **Success Response (200 OK):**
@@ -41,7 +41,7 @@ Authenticates an external client or analyst service and verifies active credenti
   "user": {
     "id": 2,
     "name": "Sarah Analyst",
-    "email": "analyst@bank.com",
+    "email": "analyst@example.com",
     "role": "user"
   }
 }

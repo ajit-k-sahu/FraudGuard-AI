@@ -70,10 +70,10 @@ class User(UserMixin, db.Model):
         from flask import current_app
         if current_app:
             demo_accounts = current_app.config.get('DEMO_ACCOUNTS', set())
-            demo_email = current_app.config.get('DEMO_USER_EMAIL', 'analyst@bank.com')
+            demo_email = current_app.config.get('DEMO_USER_EMAIL')
             email_clean = (self.email or '').lower().strip()
-            return email_clean in demo_accounts or email_clean == (demo_email or '').lower().strip()
-        return (self.email or '').lower().strip() == 'analyst@bank.com'
+            return email_clean in demo_accounts or (bool(demo_email) and email_clean == demo_email.lower().strip())
+        return False
 
     @property
     def is_active(self):

@@ -36,18 +36,18 @@ from scripts.cleanup_demo_sessions import run_cleanup
 
 @pytest.fixture
 def baseline_demo_data(app):
-    """Seeds approved baseline demo data on the permanent analyst account in the test database."""
+    """Seeds approved baseline demo data on the template account in the test database."""
     with app.app_context():
-        demo_analyst = User.query.filter_by(email='analyst@bank.com').first()
+        demo_analyst = User.query.filter_by(email='template_user@test.com').first()
         if not demo_analyst:
             demo_analyst = User(
-                name='Alex Mercer (Fraud Analyst)',
-                email='analyst@bank.com',
+                name='Template Analyst',
+                email='template_user@test.com',
                 role='user',
                 is_active_account=True,
                 is_ephemeral=False
             )
-            demo_analyst.set_password('AnalystPass123!')
+            demo_analyst.set_password('TemplatePass123!')
             db.session.add(demo_analyst)
             db.session.commit()
 
@@ -162,7 +162,7 @@ def test_administrator_is_preserved(app, baseline_demo_data):
 
 
 def test_permanent_baseline_demo_account_is_preserved(app, baseline_demo_data):
-    """Test 5: Permanent baseline demo account (analyst@bank.com) and its records are preserved."""
+    """Test 5: Non-ephemeral baseline template account and its records are preserved."""
     with app.app_context():
         baseline_user = db.session.get(User, baseline_demo_data.id)
         baseline_txns_before = baseline_user.transactions.count()

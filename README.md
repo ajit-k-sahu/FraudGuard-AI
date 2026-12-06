@@ -2,14 +2,13 @@
 
 ### Financial Transaction Fraud Detection & Risk Analysis Web Application
 
-[![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-3.1.3-green.svg)](https://palletsprojects.com/p/flask/)
 [![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.4%2B-orange.svg)](https://scikit-learn.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B%20Ready-336791.svg)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7%2B%20Distributed-DC382D.svg)](https://redis.io/)
-[![Pytest](https://img.shields.io/badge/Pytest-250%20Passed%20(100%25)-brightgreen.svg)](https://pytest.org/)
+[![Pytest](https://img.shields.io/badge/Pytest-256%20Passed%20(100%25)-brightgreen.svg)](https://pytest.org/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **FraudGuard -AI** is a full-stack web application built with **Python**, **Flask**, **SQLAlchemy**, and **Scikit-learn** to detect fraudulent financial transactions. Developed as a final-year Computer Science and Engineering capstone project, it evaluates transactions in real time, calculates fraud probabilities ($0.0\% - 100.0\%$), assigns risk levels, explains key risk factors, and creates incident alerts for analysts.
 
@@ -81,7 +80,7 @@ FraudGuard -AI uses machine learning for probability estimation alongside rule-a
 
 - **Ensemble Model**: Evaluates multiple transaction features together using a 120-tree Random Forest classifier.
 - **Clear Explanations**: Summarizes clear reasons when risk is elevated (e.g., >90% balance depletion, unusual location, or transaction frequency).
-- **Clear Recommendations**: Classifies transactions into operational risk categories (Approve, Review with Step-Up Verification, or Block).
+- **Advisory Recommendations**: Classifies transactions into risk categories and suggests advisory actions for analyst review (Approve, Review with Step-Up Verification, or Block); does not process or settle real bank payments.
 
 ---
 
@@ -143,7 +142,7 @@ The Random Forest model (`pipeline.joblib`) was evaluated on a held-out test spl
 
 | Category | Technology | Version | Role in Project |
 | :--- | :--- | :--- | :--- |
-| **Backend Framework** | **Python** | 3.10 – 3.14 | Core programming language |
+| **Backend Framework** | **Python** | 3.11 (Docker) / 3.14 (Tested) | Core programming language |
 | | **Flask** | 3.1.3 | Web framework, application factory, and routing |
 | | **Werkzeug** | 3.0+ | Password hashing (Scrypt), request utilities, and ProxyFix middleware |
 | **Database & ORM** | **Flask-SQLAlchemy** | >=3.1.0 | ORM for database models and queries |
@@ -164,7 +163,7 @@ The Random Forest model (`pipeline.joblib`) was evaluated on a held-out test spl
 | | **Jinja2** | Built-in | HTML template rendering |
 | **WSGI Server** | **Gunicorn** | 21.2.0 | Multi-worker WSGI server for Linux deployment |
 | | **Waitress** | 3.0.2 | Cross-platform WSGI server for local testing |
-| **Testing** | **Pytest** | 8.0+ | Automated test suite (**250 passing tests across 22 modules**) |
+| **Testing** | **Pytest** | 8.0+ | Automated test suite (**256 passing tests across 23 modules**) |
 
 ---
 
@@ -294,7 +293,7 @@ FraudGuard-AI/
 ├── Procfile                      # Process declaration for PaaS deployment
 ├── README.md                     # Project documentation
 ├── render.yaml                   # Render free-tier deployment blueprint
-├── requirements.txt              # Pinned Python package dependencies
+├── requirements.txt              # Python package dependencies with minimum version constraints
 ├── run.py                        # Local development entrypoint
 ├── wsgi.py                       # WSGI entrypoint wrapper
 │
@@ -369,7 +368,7 @@ FraudGuard-AI/
 │   ├── create_admin.py           # Script to create an administrator account
 │   └── seed_demo_data.py         # Seeds baseline database records and demo data
 │
-└── tests/                        # Automated Pytest suite (250 tests across 22 modules)
+└── tests/                        # Automated Pytest suite (256 tests across 23 modules)
     ├── conftest.py               # Test fixtures and test application setup
     └── test_*.py                 # Unit and integration test files
 ```
@@ -379,7 +378,7 @@ FraudGuard-AI/
 ## 9. Installation & Local Setup
 
 ### Prerequisites
-- **Python**: Version 3.10 to 3.14
+- **Python**: 3.11 (configured in `Dockerfile`) or 3.14 (verified with the test suite)
 - **Git**: Installed on your system
 
 ### 1. Clone the Repository
@@ -482,33 +481,34 @@ pytest -v
 pytest tests/test_free_tier_hosting.py -v
 ```
 
-### Verified Test Suite Breakdown (250 Passing Tests across 22 Modules)
+### Verified Test Suite Breakdown (256 Passing Tests across 23 Modules)
 
 | Test Module | Tests | Focus Area |
 | :--- | :---: | :--- |
 | `tests/test_alerts.py` | 1 | Automatic alert creation, filtering, and mark-as-read |
-| `tests/test_api.py` | 18 | REST API endpoints, JSON payloads, and health checks |
+| `tests/test_api.py` | 17 | REST API endpoints, JSON payloads, and health checks |
 | `tests/test_audit_verification.py` | 6 | App initialization, password hashing, and ML artifact presence |
 | `tests/test_auth.py` | 7 | User registration, login, logout, and protected route access |
 | `tests/test_batch.py` | 4 | Batch CSV upload, sample template download, and input validation |
 | `tests/test_demo_account_security.py` | 10 | Demo account isolation, role limits, and password protections |
-| `tests/test_demo_cleanup.py` | 17 | Expired demo session cleanup script and CLI command |
-| `tests/test_demo_expiration_and_migration.py` | 14 | 2-hour session expiration check and route blocking |
-| `tests/test_demo_isolation.py` | 17 | Data isolation ensuring demo users cannot see other users' data |
-| `tests/test_file_upload_and_validation.py` | 16 | File size limits, CSV schema validation, and injection checks |
+| `tests/test_demo_cleanup.py` | 16 | Expired demo session cleanup script and CLI command |
+| `tests/test_demo_expiration_and_migration.py` | 13 | 2-hour session expiration check and route blocking |
+| `tests/test_demo_isolation.py` | 13 | Data isolation ensuring demo users cannot see other users' data |
+| `tests/test_file_upload_and_validation.py` | 15 | File size limits, CSV schema validation, and injection checks |
 | `tests/test_free_tier_hosting.py` | 17 | Render blueprint configuration and database URL normalization |
 | `tests/test_frontend_views.py` | 5 | Route responses, template rendering, and navigation links |
 | `tests/test_gunicorn_and_proxy.py` | 16 | Gunicorn configuration, ProxyFix headers, and HSTS behavior |
 | `tests/test_ml_prediction.py` | 4 | Model inference, feature preprocessor, and probability scoring |
 | `tests/test_one_click_demo_login.py` | 15 | Demo login route, UUID email generation, and redirection |
+| `tests/test_permanent_analyst_removal_regression.py` | 6 | Permanent analyst removal, demo isolation, cleanup, and admin auth |
 | `tests/test_postgres_config.py` | 17 | PostgreSQL configuration, connection pool settings, and migrations |
 | `tests/test_production_secrets_hardening.py` | 18 | Secret key requirements, password redaction, and startup checks |
 | `tests/test_rate_limiting.py` | 9 | Rate limits on login, registration, and inference routes |
 | `tests/test_redis_ratelimit.py` | 19 | Redis URL formatting, connection fallbacks, and rate limit storage |
 | `tests/test_security_headers_and_csrf.py` | 12 | CSP headers, X-Frame-Options, cookies, and CSRF protection |
-| `tests/test_timezone.py` | 11 | UTC to IST datetime conversion and display filters |
-| `tests/test_transactions.py` | 7 | Scoring form handling, history filters, pagination, and CSV export |
-| **Total Verified** | **250** | **250 Passed, 0 Failed (100% Pass Rate)** |
+| `tests/test_timezone.py` | 10 | UTC to IST datetime conversion and display filters |
+| `tests/test_transactions.py` | 6 | Scoring form handling, history filters, pagination, and CSV export |
+| **Total Verified** | **256** | **256 Passed, 0 Failed (100% Pass Rate)** |
 
 ---
 
@@ -550,7 +550,7 @@ FraudGuard -AI can be deployed using free-tier cloud services:
 The project includes a [render.yaml](render.yaml) configuration file:
 - **Service Type**: `web` using `gunicorn -c gunicorn.conf.py run:app`.
 - **Concurrency**: `WEB_CONCURRENCY=2` and `GUNICORN_THREADS=2` tuned for the 512 MB memory limit.
-- **Build Command**: `pip install -r requirements.txt && python scripts/seed_demo_data.py`. Reuses pre-trained model files without retraining during deployment.
+- **Build Command**: `pip install -r requirements.txt && python scripts/seed_demo_data.py`. Initializes the database schema and demo records during the Render build, and reuses pre-trained model files without retraining during deployment.
 - **Health Check Path**: `/api/health`.
 
 ### Deployment Steps
@@ -562,7 +562,7 @@ The project includes a [render.yaml](render.yaml) configuration file:
    - `DATABASE_URL`: Your Neon PostgreSQL connection string.
    - `REDIS_URL`: Your Upstash Redis TLS connection string.
    - `ADMIN_PASSWORD`: A strong password for the admin account ($\ge 12$ characters).
-6. Click **Apply**. Render will generate a random `SECRET_KEY`, install dependencies, run database migrations, seed initial data, and start Gunicorn.
+6. Click **Apply**. Render will generate a random `SECRET_KEY`, install dependencies, run `scripts/seed_demo_data.py` to initialize the database schema and demo records, and start Gunicorn.
 
 ---
 
@@ -572,16 +572,15 @@ The application provides two ways to test functionality:
 
 ### ⚡ One-Click Recruiter Demo (Recommended)
 - On the login page (`/auth/login`), click **"Instant Recruiter Demo"** (or go directly to `/auth/demo-login`).
-- **Temporary Account**: Generates a dedicated account with a unique ID (`recruiter_<uuid>@demo.fraudguard.ai`).
+- **Temporary Account**: Generates a dedicated account with a unique ID (`recruiter_<uuid>@demo.local`).
 - **Data Isolation**: Demo accounts run in an isolated workspace with their own transactions and alerts.
 - **2-Hour Lifetime**: Demo accounts expire 2 hours after creation via server-side checks (`User.is_expired`). Access is blocked once expired.
 - **Cleanup**: Expired accounts can be cleaned up using `python scripts/cleanup_demo_sessions.py` or `flask cleanup-demo-sessions`.
 
-### 👤 Permanent Analyst Account
-- For local testing, a seeded analyst account is available:
-  - **Email**: `analyst@bank.com`
-  - **Role**: Access to transaction scoring, batch processing, alert center, and analytics.
-  *(Password is set during local data seeding).*
+### 👤 Standard Analyst Accounts
+- Standard analyst accounts can be registered locally or in production via `/auth/register`.
+- To prevent credential exposure and preserve multi-tenant integrity, permanent demonstration credentials are not published publicly.
+- Reviewers, hiring managers, and recruiters should use the **One-Click Recruiter Demo** for evaluation.
 
 > **Administrative Account:**
 > Admin credentials are not displayed publicly. For local or production setups, an administrator account is created using environment variables (`ADMIN_EMAIL`, `ADMIN_PASSWORD`) via `python scripts/create_admin.py`.
@@ -601,7 +600,7 @@ Future improvements planned for this project include:
 
 ## 16. License & Educational Disclaimer
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+No open-source license has been specified for this project.
 
 > [!IMPORTANT]
 > **Educational Project Notice:** FraudGuard -AI is an academic project developed for final-year coursework, learning demonstration, and technical portfolio review. Model predictions are statistical estimates trained on synthetic data and should not be used as certified financial fraud guarantees in production banking without certified compliance systems.

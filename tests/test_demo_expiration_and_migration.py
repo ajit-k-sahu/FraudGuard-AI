@@ -34,18 +34,18 @@ from app.utils.migrations import run_migrations
 
 @pytest.fixture
 def baseline_demo_data(app):
-    """Seeds baseline demo data for the permanent demo analyst account in the test database."""
+    """Seeds baseline demo data for the template account in the test database."""
     with app.app_context():
-        demo_analyst = User.query.filter_by(email='analyst@bank.com').first()
+        demo_analyst = User.query.filter_by(email='template_user@test.com').first()
         if not demo_analyst:
             demo_analyst = User(
-                name='Alex Mercer (Fraud Analyst)',
-                email='analyst@bank.com',
+                name='Template Analyst',
+                email='template_user@test.com',
                 role='user',
                 is_active_account=True,
                 is_ephemeral=False
             )
-            demo_analyst.set_password('AnalystPass123!')
+            demo_analyst.set_password('TemplatePass123!')
             db.session.add(demo_analyst)
             db.session.commit()
 
@@ -221,9 +221,9 @@ def test_administrator_remains_unaffected(app):
 
 
 def test_permanent_analyst_demo_account_remains_unaffected(app, baseline_demo_data):
-    """Test 7: Permanent analyst demo account remains unaffected by expiration logic."""
+    """Test 7: Non-ephemeral account remains unaffected by expiration logic."""
     with app.app_context():
-        demo_analyst = User.query.filter_by(email='analyst@bank.com').first()
+        demo_analyst = User.query.filter_by(email='template_user@test.com').first()
         demo_analyst.created_at = utc_now() - timedelta(days=120)
         db.session.commit()
 

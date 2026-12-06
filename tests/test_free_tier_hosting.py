@@ -193,8 +193,8 @@ def test_ephemeral_demo_active_expiration_without_cron(monkeypatch):
     """Test 17: User.is_expired immediately rejects expired demo accounts even if cron cleanup hasn't run."""
     from app.models import User
 
-    # 1. Permanent analyst never expires
-    analyst = User(name="Alex Analyst", email="analyst@bank.com", is_ephemeral=False)
+    # 1. Non-ephemeral standard user never expires
+    analyst = User(name="Alex Analyst", email="analyst@test.com", is_ephemeral=False)
     analyst.created_at = datetime.now(timezone.utc) - timedelta(days=30)
     assert analyst.is_expired is False
 

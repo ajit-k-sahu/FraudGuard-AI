@@ -1,8 +1,8 @@
 """
 Demonstration Data Seeding Script for FraudGuard AI.
-Creates demo administrator and analyst accounts, and seeds sample financial transactions
-with genuine predictions from the trained machine learning pipeline.
-All seeded records are clearly identified with is_demo=True.
+Initializes the database schema, optionally creates the administrator account when configured,
+and seeds baseline demonstration transactions (is_demo=True) with genuine predictions
+from the trained machine learning pipeline for one-click recruiter demo cloning.
 """
 
 import os
@@ -16,8 +16,9 @@ from app.extensions import db
 from app.models import User, Transaction, Prediction, FraudAlert
 from app.services.prediction_service import PredictionService
 
-def seed_database():
-    app = create_app('development')
+def seed_database(app=None):
+    if app is None:
+        app = create_app(os.environ.get('FLASK_ENV', 'development'))
     with app.app_context():
         print("=== Seeding FraudGuard AI Demonstration Data ===")
         db.create_all()
@@ -45,25 +46,9 @@ def seed_database():
         else:
             print(f"Admin account already exists: {admin.email}")
 
-        # 2. Seed Analyst User
-        analyst_email = "analyst@bank.com"
-        analyst = User.query.filter_by(email=analyst_email).first()
-        if not analyst:
-            analyst = User(
-                name="Alex Mercer (Fraud Analyst)",
-                email=analyst_email,
-                role="user",
-                is_active_account=True
-            )
-            analyst.set_password("AnalystPass123!")
-            db.session.add(analyst)
-            print(f"Created Analyst account: {analyst.email}")
-        else:
-            print(f"Analyst account already exists: {analyst.email}")
-
         db.session.commit()
 
-        # 3. Sample Financial Scenarios
+        # 2. Sample Financial Scenarios for Recruiter Demo Cloning
         scenarios = [
             # Legitimate Retail
             {
@@ -166,16 +151,21 @@ def seed_database():
             }
         ]
 
-        print(f"Ingesting {len(scenarios)} demonstration scenarios through the ML pipeline...")
-        for sc in scenarios:
-            # Check if ref already exists
-            txn, pred, alert = PredictionService.predict_transaction(
-                txn_data=sc,
-                user_id=analyst.id,
-                is_demo=True,
-                auto_commit=True
-            )
-            print(f"  [{pred.risk_level.upper()}] {txn.transaction_ref}: ${txn.amount:,.2f} ({pred.fraud_probability:.1%})")
+        # Check if baseline demo scenarios already exist in database
+        existing_demo_count = Transaction.query.filter_by(is_demo=True).count()
+        if existing_demo_count == 0:
+            seed_user_id = admin.id if admin else None
+            print(f"Ingesting {len(scenarios)} baseline demonstration scenarios through the ML pipeline...")
+            for sc in scenarios:
+                txn, pred, alert = PredictionService.predict_transaction(
+                    txn_data=sc,
+                    user_id=seed_user_id,
+                    is_demo=True,
+                    auto_commit=True
+                )
+                print(f"  [{pred.risk_level.upper()}] {txn.transaction_ref}: ${txn.amount:,.2f} ({pred.fraud_probability:.1%})")
+        else:
+            print(f"Baseline demonstration scenarios already present ({existing_demo_count} records). Skipping re-ingestion.")
 
         print("=== Seeding Complete! Demo data ready for inspection. ===")
 

@@ -25,23 +25,21 @@ class DemoService:
     @classmethod
     def get_baseline_transactions(cls):
         """
-        Retrieves approved baseline demonstration transactions from the permanent demo account.
+        Retrieves approved baseline demonstration transactions from template records.
         Only sources from non-ephemeral template records to prevent cross-contamination.
         """
-        demo_email = 'analyst@bank.com'
         if current_app:
-            demo_email = current_app.config.get('DEMO_USER_EMAIL', 'analyst@bank.com')
+            demo_email = current_app.config.get('DEMO_USER_EMAIL')
+            if demo_email:
+                analyst = User.query.filter_by(email=demo_email.lower().strip(), is_ephemeral=False).first()
+                if analyst:
+                    txns = Transaction.query.filter_by(user_id=analyst.id, is_demo=True).order_by(Transaction.id.asc()).all()
+                    if txns:
+                        return txns
 
-        # First priority: permanent demo analyst account
-        analyst = User.query.filter_by(email=demo_email.lower().strip(), is_ephemeral=False).first()
-        if analyst:
-            txns = Transaction.query.filter_by(user_id=analyst.id, is_demo=True).order_by(Transaction.id.asc()).all()
-            if txns:
-                return txns
-
-        # Second priority: any non-ephemeral account with is_demo=True transactions
-        return Transaction.query.join(User).filter(
-            User.is_ephemeral == False,
+        # Non-ephemeral account or unassigned template records with is_demo=True
+        return Transaction.query.outerjoin(User).filter(
+            (Transaction.user_id == None) | (User.is_ephemeral == False),
             Transaction.is_demo == True
         ).order_by(Transaction.id.asc()).all()
 
