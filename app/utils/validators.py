@@ -8,16 +8,33 @@ import math
 import re
 from typing import Tuple, Optional, Dict, Any
 
-# Whitelisted Transaction Domains
+# Whitelisted Canonical Transaction Domains (aligned with ml/artifacts/pipeline.joblib OneHotEncoder)
 VALID_TRANSACTION_TYPES = {'Transfer', 'Payment', 'Cash Withdrawal', 'Deposit', 'Purchase'}
 VALID_CHANNELS = {'Mobile Banking', 'Internet Banking', 'ATM', 'POS', 'UPI'}
 VALID_LOCATIONS = {
-    'Domestic', 'High-Risk Domestic', 'Cross-Border (Recognized)',
-    'Cross-Border (Unusual)', 'International (High-Risk)'
+    'Domestic',
+    'High-Risk Domestic',
+    'Cross-Border (Recognized)',
+    'Cross-Border (Unusual)',
 }
 VALID_DEVICES = {
-    'Mobile App (Recognized)', 'Web Browser (Recognized)',
-    'New / Unrecognized Device', 'Unknown / New Device', 'ATM Terminal', 'POS Terminal'
+    'Mobile App (Recognized)',
+    'Web Browser (Recognized)',
+    'New / Unrecognized Device',
+    'ATM Terminal',
+    'POS Terminal',
+}
+
+# Backward-compatible aliases normalized to canonical trained pipeline categories
+LOCATION_ALIASES = {
+    'International (High-Risk)': 'Cross-Border (Unusual)',
+    'International (Low-Risk)': 'Cross-Border (Recognized)',
+    'Cross-Border (Flagged / High-Risk)': 'Cross-Border (Unusual)',
+}
+DEVICE_ALIASES = {
+    'Unknown / New Device': 'New / Unrecognized Device',
+    'Mobile App': 'Mobile App (Recognized)',
+    'Web Browser': 'Web Browser (Recognized)',
 }
 
 # Formula Injection Triggers (DDE / CSV Formula Execution in Excel / Calc / Sheets)
@@ -132,6 +149,27 @@ def validate_csv_file(file_storage, max_size: int = 16 * 1024 * 1024) -> Tuple[b
     return True, None, detected_encoding
 
 
+def _validate_category(
+    data: Dict[str, Any],
+    field_name: str,
+    default_value: str,
+    valid_values: set,
+    aliases: Optional[Dict[str, str]] = None,
+    default_on_blank: bool = False
+) -> Tuple[Optional[str], Optional[str]]:
+    """Normalizes known aliases to canonical trained categories and validates against allowed values."""
+    raw = data.get(field_name)
+    if raw is None or (default_on_blank and str(raw).strip() == ''):
+        return default_value, None
+
+    raw_str = str(raw).strip()
+    canonical = aliases.get(raw_str, raw_str) if aliases else raw_str
+    if canonical not in valid_values:
+        allowed = ", ".join(sorted(valid_values))
+        return None, f"Invalid '{field_name}' '{raw_str}'. Supported values: {allowed}."
+    return canonical, None
+
+
 def validate_transaction_payload(data: Any) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """
     Performs strict validation and type sanitization on a transaction payload.
@@ -168,24 +206,28 @@ def validate_transaction_payload(data: Any) -> Tuple[Optional[Dict[str, Any]], O
         return None, "Invalid 'amount': Must be a valid finite numeric value."
 
     # 2. Transaction Type validation
-    t_type_raw = str(data.get('transaction_type', 'Transfer')).strip()
-    if t_type_raw not in VALID_TRANSACTION_TYPES:
-        allowed = ", ".join(sorted(VALID_TRANSACTION_TYPES))
-        return None, f"Invalid 'transaction_type' '{t_type_raw}'. Supported types: {allowed}."
+    t_type_raw, err = _validate_category(data, 'transaction_type', 'Transfer', VALID_TRANSACTION_TYPES)
+    if err:
+        return None, err
 
     # 3. Channel validation
-    channel_raw = str(data.get('channel', 'Mobile Banking')).strip()
-    if channel_raw not in VALID_CHANNELS:
-        allowed = ", ".join(sorted(VALID_CHANNELS))
-        return None, f"Invalid 'channel' '{channel_raw}'. Supported channels: {allowed}."
+    channel_raw, err = _validate_category(data, 'channel', 'Mobile Banking', VALID_CHANNELS)
+    if err:
+        return None, err
 
-    # 4. Location validation
-    location_raw = str(data.get('location', 'Domestic')).strip()
-    location = location_raw if location_raw in VALID_LOCATIONS else 'Domestic'
+    # 4. Location validation & canonical normalization
+    location, err = _validate_category(
+        data, 'location', 'Domestic', VALID_LOCATIONS, aliases=LOCATION_ALIASES, default_on_blank=True
+    )
+    if err:
+        return None, err
 
-    # 5. Device validation
-    device_raw = str(data.get('device', 'Mobile App (Recognized)')).strip()
-    device = device_raw if device_raw in VALID_DEVICES else 'Mobile App (Recognized)'
+    # 5. Device validation & canonical normalization
+    device, err = _validate_category(
+        data, 'device', 'Mobile App (Recognized)', VALID_DEVICES, aliases=DEVICE_ALIASES, default_on_blank=True
+    )
+    if err:
+        return None, err
 
     # 6. Frequency 24h validation
     freq_raw = data.get('frequency_24h', 1)

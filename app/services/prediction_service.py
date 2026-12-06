@@ -12,6 +12,7 @@ from flask import current_app
 from app.extensions import db
 from app.models import Transaction, Prediction, FraudAlert
 from app.services.ml_service import MLService
+from app.utils.validators import LOCATION_ALIASES, DEVICE_ALIASES
 
 class PredictionService:
     @staticmethod
@@ -23,8 +24,10 @@ class PredictionService:
         prev_amount = float(data.get('previous_amount', 0.0))
         freq = int(data.get('frequency_24h', 1))
         age = int(data.get('account_age_days', 365))
-        device = str(data.get('device', ''))
-        location = str(data.get('location', ''))
+        device_raw = str(data.get('device', '')).strip()
+        location_raw = str(data.get('location', '')).strip()
+        device = DEVICE_ALIASES.get(device_raw, device_raw)
+        location = LOCATION_ALIASES.get(location_raw, location_raw)
         t_type = str(data.get('transaction_type', ''))
         old_balance = float(data.get('old_balance_orig', amount * 1.5))
         new_balance = float(data.get('new_balance_orig', max(0.0, old_balance - amount)))

@@ -14,7 +14,15 @@ import io
 import pytest
 from app.models import User, Transaction
 from app.services.prediction_service import PredictionService
-from app.utils.validators import sanitize_csv_cell, validate_transaction_payload, validate_csv_file
+from app.utils.validators import (
+    sanitize_csv_cell,
+    validate_transaction_payload,
+    validate_csv_file,
+    VALID_LOCATIONS,
+    VALID_DEVICES,
+    LOCATION_ALIASES,
+    DEVICE_ALIASES,
+)
 
 
 # ============================================================================
@@ -386,3 +394,125 @@ def test_request_entity_too_large_413_handling(client):
             web_res = handler(RequestEntityTooLarge())
             assert web_res.status_code == 302
             assert '/transactions/batch' in web_res.headers['Location']
+
+
+# ============================================================================
+# 6. CATEGORICAL ALIAS NORMALIZATION & INVALID CATEGORY REJECTION
+# ============================================================================
+
+def test_validate_transaction_payload_category_aliases_and_invalid_values():
+    """Validators accept canonical & alias categories, default blanks, and reject unknown location/device values."""
+    # All canonical locations and devices pass unchanged
+    for loc in VALID_LOCATIONS:
+        cleaned, err = validate_transaction_payload({'amount': 100, 'location': loc})
+        assert err is None
+        assert cleaned['location'] == loc
+
+    for dev in VALID_DEVICES:
+        cleaned, err = validate_transaction_payload({'amount': 100, 'device': dev})
+        assert err is None
+        assert cleaned['device'] == dev
+
+    # All supported aliases normalize to canonical categories
+    for alias, canonical in LOCATION_ALIASES.items():
+        cleaned, err = validate_transaction_payload({'amount': 100, 'location': alias})
+        assert err is None
+        assert cleaned['location'] == canonical
+
+    for alias, canonical in DEVICE_ALIASES.items():
+        cleaned, err = validate_transaction_payload({'amount': 100, 'device': alias})
+        assert err is None
+        assert cleaned['device'] == canonical
+
+    # Missing or blank optional location/device default safely
+    cleaned_blank, err_blank = validate_transaction_payload({'amount': 100, 'location': '  ', 'device': ''})
+    assert err_blank is None
+    assert cleaned_blank['location'] == 'Domestic'
+    assert cleaned_blank['device'] == 'Mobile App (Recognized)'
+
+    # Unknown non-blank location and device values are rejected
+    _, err_bad_loc = validate_transaction_payload({'amount': 100, 'location': 'UNKNOWN_ORBIT'})
+    assert err_bad_loc is not None and 'location' in err_bad_loc.lower()
+
+    _, err_bad_dev = validate_transaction_payload({'amount': 100, 'device': 'SMART_TOASTER'})
+    assert err_bad_dev is not None and 'device' in err_bad_dev.lower()
+
+
+def test_api_and_csv_alias_normalization_and_invalid_category_rejection(app, client, analyst_client):
+    """REST API and CSV batch ingestion normalize aliases consistently and reject unknown location/device values."""
+    # 1. API: alias vs canonical probability equality
+    alias_res = client.post('/api/v1/predict', json={
+        'amount': 1500.0,
+        'transaction_type': 'Transfer',
+        'channel': 'Internet Banking',
+        'location': 'International (High-Risk)',
+        'device': 'Unknown / New Device',
+        'frequency_24h': 4,
+        'account_age_days': 180,
+        'previous_amount': 500.0,
+        'old_balance_orig': 2250.0,
+        'new_balance_orig': 750.0,
+    })
+    canon_res = client.post('/api/v1/predict', json={
+        'amount': 1500.0,
+        'transaction_type': 'Transfer',
+        'channel': 'Internet Banking',
+        'location': 'Cross-Border (Unusual)',
+        'device': 'New / Unrecognized Device',
+        'frequency_24h': 4,
+        'account_age_days': 180,
+        'previous_amount': 500.0,
+        'old_balance_orig': 2250.0,
+        'new_balance_orig': 750.0,
+    })
+    assert alias_res.status_code == 201 and canon_res.status_code == 201
+    assert alias_res.get_json()['data']['prediction']['fraud_probability'] == pytest.approx(
+        canon_res.get_json()['data']['prediction']['fraud_probability']
+    )
+
+    # 2. API: unknown location / device rejected with HTTP 400
+    bad_loc_res = analyst_client.post('/api/v1/predict', json={'amount': 100.0, 'location': 'MARS_GATEWAY'})
+    assert bad_loc_res.status_code == 400
+    assert 'location' in bad_loc_res.get_json()['error'].lower()
+
+    bad_dev_res = analyst_client.post('/api/v1/predict', json={'amount': 100.0, 'device': 'UNKNOWN_GADGET'})
+    assert bad_dev_res.status_code == 400
+    assert 'device' in bad_dev_res.get_json()['error'].lower()
+
+    # 3. CSV upload: alias categories persist canonical trained labels
+    valid_alias_csv = (
+        "amount,transaction_type,channel,location,device,frequency_24h,account_age_days,previous_amount,sender_account,receiver_account\n"
+        "5200.00,Transfer,Internet Banking,International (High-Risk),Unknown / New Device,10,20,50.00,ACC-ALIAS-1,ACC-DEST-1\n"
+    )
+    res_csv_ok = analyst_client.post(
+        '/transactions/batch',
+        data={'csv_file': (io.BytesIO(valid_alias_csv.encode('utf-8')), 'aliases.csv')},
+        content_type='multipart/form-data',
+        follow_redirects=True
+    )
+    assert res_csv_ok.status_code == 200
+    assert b'Batch analysis complete' in res_csv_ok.data
+
+    with app.app_context():
+        saved = Transaction.query.filter_by(sender_account='ACC-ALIAS-1').first()
+        assert saved is not None
+        assert saved.location == 'Cross-Border (Unusual)'
+        assert saved.device == 'New / Unrecognized Device'
+        count_before_bad = Transaction.query.count()
+
+    # 4. CSV upload: invalid location rejected atomically
+    bad_csv = (
+        "amount,transaction_type,channel,location,device,sender_account,receiver_account\n"
+        "100.00,Transfer,Mobile Banking,OUTER_SPACE,Mobile App (Recognized),ACC-BAD-LOC,ACC-DEST-2\n"
+    )
+    res_csv_bad = analyst_client.post(
+        '/transactions/batch',
+        data={'csv_file': (io.BytesIO(bad_csv.encode('utf-8')), 'bad_cat.csv')},
+        content_type='multipart/form-data',
+        follow_redirects=True
+    )
+    assert res_csv_bad.status_code == 200
+    assert b'Batch validation failed' in res_csv_bad.data
+
+    with app.app_context():
+        assert Transaction.query.count() == count_before_bad
