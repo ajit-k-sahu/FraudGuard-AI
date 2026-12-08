@@ -6,16 +6,18 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
 def normalize_database_url(url):
     """
-    Normalizes database connection URLs for SQLAlchemy compatibility.
+    Normalizes database connection URLs for SQLAlchemy compatibility with psycopg2-binary.
     - Trims whitespace.
-    - Converts legacy Heroku/Render 'postgres://' scheme to standard 'postgresql://'.
-    - Preserves explicit driver specifications like 'postgresql+psycopg2://'.
+    - Converts legacy 'postgres://' and Psycopg 3 ('postgresql+psycopg://', 'postgres+psycopg://')
+      schemes to standard 'postgresql://' so SQLAlchemy resolves the Psycopg 2 dialect.
+    - Preserves explicit 'postgresql+psycopg2://' driver specifications and all query parameters.
     """
     if not url:
         return ''
     url = str(url).strip()
-    if url.startswith("postgres://"):
-        url = url.replace("postgres://", "postgresql://", 1)
+    for prefix in ("postgres://", "postgresql+psycopg://", "postgres+psycopg://"):
+        if url.startswith(prefix):
+            return "postgresql://" + url[len(prefix):]
     return url
 
 

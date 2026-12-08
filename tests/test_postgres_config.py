@@ -178,3 +178,50 @@ def test_migration_sql_postgres_syntax_compatibility():
     # PostgreSQL branch uses IF NOT EXISTS for column and index
     assert "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_ephemeral BOOLEAN NOT NULL DEFAULT FALSE" in content
     assert "CREATE INDEX IF NOT EXISTS ix_users_is_ephemeral ON users (is_ephemeral)" in content
+
+
+def test_normalize_database_url_converts_psycopg3_schemes_to_psycopg2():
+    """Test 18: Converts postgresql+psycopg:// and postgres+psycopg:// to postgresql:// while preserving params."""
+    query = "?sslmode=require&channel_binding=require"
+    raw_pg3 = f"  postgresql+psycopg://neon_user:p%40ssword@ep-cool-fog-123.us-east-2.aws.neon.tech:5432/fraudguard_db{query} \n"
+    raw_pg3_short = f"postgres+psycopg://neon_user:p%40ssword@ep-cool-fog-123.us-east-2.aws.neon.tech:5432/fraudguard_db{query}"
+    expected = f"postgresql://neon_user:p%40ssword@ep-cool-fog-123.us-east-2.aws.neon.tech:5432/fraudguard_db{query}"
+
+    assert normalize_database_url(raw_pg3) == expected
+    assert normalize_database_url(raw_pg3_short) == expected
+
+    # Explicit psycopg2 scheme must remain unchanged
+    raw_pg2 = f"postgresql+psycopg2://neon_user:p%40ssword@ep-cool-fog-123.us-east-2.aws.neon.tech:5432/fraudguard_db{query}"
+    assert normalize_database_url(raw_pg2) == raw_pg2
+
+
+def test_sqlalchemy_resolves_normalized_psycopg3_url_to_psycopg2_dialect():
+    """Test 19: SQLAlchemy resolves normalized Neon URLs to PGDialect_psycopg2 rather than Psycopg 3."""
+    from sqlalchemy.engine.url import make_url
+
+    for raw in (
+        "postgresql+psycopg://user:secret@ep-host.neon.tech/neondb?sslmode=require",
+        "postgres+psycopg://user:secret@ep-host.neon.tech/neondb?sslmode=require",
+        "postgres://user:secret@ep-host.neon.tech/neondb?sslmode=require",
+        "postgresql+psycopg2://user:secret@ep-host.neon.tech/neondb?sslmode=require",
+    ):
+        parsed = make_url(normalize_database_url(raw))
+        assert parsed.get_dialect().__name__ == 'PGDialect_psycopg2'
+        assert parsed.drivername in ('postgresql', 'postgresql+psycopg2')
+
+
+def test_production_config_normalizes_psycopg3_url_before_db_init(monkeypatch):
+    """Test 20: create_app('production') normalizes postgresql+psycopg:// and postgres+psycopg:// before db.init_app."""
+    from app import create_app
+
+    monkeypatch.setenv('SECRET_KEY', 'A_VERY_SECURE_PRODUCTION_KEY_OF_AT_LEAST_32_CHARS_LONG!')
+    monkeypatch.setenv('REDIS_URL', 'rediss://default:token123@example.upstash.io:6379')
+
+    for scheme in ('postgresql+psycopg', 'postgres+psycopg'):
+        raw_url = f"{scheme}://neon_user:secret123@ep-test.aws.neon.tech/neondb?sslmode=require"
+        monkeypatch.setenv('DATABASE_URL', raw_url)
+
+        app = create_app('production')
+        assert app.config['SQLALCHEMY_DATABASE_URI'] == (
+            "postgresql://neon_user:secret123@ep-test.aws.neon.tech/neondb?sslmode=require"
+        )
