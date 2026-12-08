@@ -4,10 +4,12 @@ services:
     env: python
     region: oregon
     plan: free
-    buildCommand: "pip install -r requirements.txt && python scripts/seed_demo_data.py"
+    buildCommand: "pip install -r requirements.txt"
     startCommand: "gunicorn -c gunicorn.conf.py run:app"
     healthCheckPath: /api/health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
       - key: FLASK_ENV
         value: production
       - key: USE_PROXY_FIX

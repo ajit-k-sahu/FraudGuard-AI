@@ -121,14 +121,27 @@ def test_render_yaml_proxy_fix_and_production_security():
 
 
 def test_render_yaml_build_optimization_no_retraining():
-    """Test 11: buildCommand does NOT trigger model retraining or synthetic data generation."""
+    """Test 11: buildCommand only installs dependencies without DB seeding or ML retraining."""
     with open('render.yaml', 'r', encoding='utf-8') as f:
         content = f.read()
 
     assert 'train_model.py' not in content
     assert 'generate_synthetic_data.py' not in content
-    assert 'pip install -r requirements.txt' in content
-    assert 'python scripts/seed_demo_data.py' in content
+    assert 'seed_demo_data.py' not in content
+    assert 'buildCommand: "pip install -r requirements.txt"' in content
+    assert 'key: PYTHON_VERSION' in content
+    assert 'value: "3.11.11"' in content
+
+
+def test_requirements_ml_pipeline_compatibility_bounds():
+    """Test 11b: requirements.txt locks compatible scikit-learn, NumPy, pandas, and psycopg2-binary versions."""
+    with open('requirements.txt', 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    assert 'scikit-learn>=1.8.0,<1.9' in content
+    assert 'numpy>=2.0.0,<3.0' in content
+    assert 'pandas>=2.2.0,<4.0' in content
+    assert 'psycopg2-binary>=2.9.10' in content
 
 
 def test_render_yaml_free_tier_concurrency():
