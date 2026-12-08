@@ -4,20 +4,33 @@ from datetime import timedelta
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
 
+_PG_SCHEME_MAP = (
+    ("postgres://", "postgresql://"),
+    ("postgresql+psycopg://", "postgresql://"),
+    ("postgres+psycopg://", "postgresql://"),
+    ("postgresql+psycopg_async://", "postgresql://"),
+    ("postgres+psycopg_async://", "postgresql://"),
+    ("postgresql://", "postgresql://"),
+    ("postgresql+psycopg2://", "postgresql+psycopg2://"),
+)
+
+
 def normalize_database_url(url):
     """
     Normalizes database connection URLs for SQLAlchemy compatibility with psycopg2-binary.
     - Trims whitespace.
-    - Converts legacy 'postgres://' and Psycopg 3 ('postgresql+psycopg://', 'postgres+psycopg://')
+    - Case-insensitively converts legacy 'postgres://' and Psycopg 3 ('postgresql+psycopg://',
+      'postgres+psycopg://', 'postgresql+psycopg_async://', 'postgres+psycopg_async://')
       schemes to standard 'postgresql://' so SQLAlchemy resolves the Psycopg 2 dialect.
     - Preserves explicit 'postgresql+psycopg2://' driver specifications and all query parameters.
     """
     if not url:
         return ''
     url = str(url).strip()
-    for prefix in ("postgres://", "postgresql+psycopg://", "postgres+psycopg://"):
-        if url.startswith(prefix):
-            return "postgresql://" + url[len(prefix):]
+    lower_url = url.lower()
+    for prefix, canonical_scheme in _PG_SCHEME_MAP:
+        if lower_url.startswith(prefix):
+            return canonical_scheme + url[len(prefix):]
     return url
 
 

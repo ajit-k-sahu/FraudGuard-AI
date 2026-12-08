@@ -4,6 +4,26 @@ from config import config_by_name
 from app.extensions import db, login_manager, csrf, limiter
 from app.models import User, FraudAlert, AuditLog
 
+def _log_database_dialect_diagnostic(app, is_production=False):
+    """Logs only the effective database URL scheme and resolved SQLAlchemy dialect (never secrets or full URLs)."""
+    db_uri = app.config.get('SQLALCHEMY_DATABASE_URI') or ''
+    scheme = db_uri.split('://', 1)[0] if '://' in db_uri else 'unset'
+    dialect_name = 'unknown'
+    try:
+        from sqlalchemy.engine.url import make_url
+        parsed = make_url(db_uri)
+        scheme = parsed.drivername or scheme
+        dialect_cls = parsed.get_dialect()
+        dialect_name = f"{dialect_cls.__module__}.{dialect_cls.__name__}"
+    except Exception as diag_err:
+        dialect_name = f"unresolved ({type(diag_err).__name__})"
+
+    msg = f"[DatabaseConfig] Effective scheme='{scheme}', SQLAlchemy dialect='{dialect_name}'"
+    app.logger.info(msg)
+    if is_production:
+        print(msg, flush=True)
+
+
 def create_app(config_name=None):
     if config_name is None:
         config_name = os.environ.get('FLASK_ENV', 'development')
@@ -16,10 +36,14 @@ def create_app(config_name=None):
     if runtime_secret is not None:
         app.config['SECRET_KEY'] = runtime_secret
 
+    from config import normalize_database_url
     runtime_db_url = os.environ.get('DATABASE_URL')
     if runtime_db_url is not None:
-        from config import normalize_database_url
         app.config['SQLALCHEMY_DATABASE_URI'] = normalize_database_url(runtime_db_url)
+    elif app.config.get('SQLALCHEMY_DATABASE_URI'):
+        app.config['SQLALCHEMY_DATABASE_URI'] = normalize_database_url(
+            app.config['SQLALCHEMY_DATABASE_URI']
+        )
 
     runtime_redis_url = os.environ.get('REDIS_URL') or os.environ.get('RATELIMIT_STORAGE_URI')
     if runtime_redis_url is not None:
@@ -94,6 +118,9 @@ def create_app(config_name=None):
                 f"Production startup halted: Unsupported rate limit storage scheme in REDIS_URL. "
                 f"Expected 'redis://' or 'rediss://' connection URI, got '{scheme}://...'."
             )
+
+    # Log safe database scheme & dialect diagnostic before initializing SQLAlchemy
+    _log_database_dialect_diagnostic(app, is_production=is_production and not app.config.get('TESTING', False))
 
     # Initialize extensions
     try:

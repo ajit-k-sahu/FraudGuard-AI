@@ -225,3 +225,48 @@ def test_production_config_normalizes_psycopg3_url_before_db_init(monkeypatch):
         assert app.config['SQLALCHEMY_DATABASE_URI'] == (
             "postgresql://neon_user:secret123@ep-test.aws.neon.tech/neondb?sslmode=require"
         )
+
+
+def test_normalize_database_url_handles_case_and_psycopg_async_variants():
+    """Test 21: Case-insensitive schemes and psycopg_async normalize cleanly while preserving password case."""
+    suffix = "NeonUser:MixedCasePass99!@ep-cool-fog.neon.tech/prod_db?sslmode=require"
+    for raw in (
+        f"POSTGRES://{suffix}",
+        f"PostgreSQL+Psycopg://{suffix}",
+        f"POSTGRESQL+PSYCOPG://{suffix}",
+        f"postgres+psycopg_async://{suffix}",
+        f"postgresql+psycopg_async://{suffix}",
+        f"PostgreSQL+Psycopg_Async://{suffix}",
+    ):
+        assert normalize_database_url(raw) == f"postgresql://{suffix}"
+
+    assert normalize_database_url(f"POSTGRESQL+PSYCOPG2://{suffix}") == f"postgresql+psycopg2://{suffix}"
+
+
+def test_startup_diagnostic_logs_dialect_without_exposing_secrets(monkeypatch, caplog, capsys):
+    """Test 22: Startup logs effective scheme and PGDialect_psycopg2 dialect without leaking credentials."""
+    import logging
+    from app import create_app
+
+    secret_user = "hidden_db_user"
+    secret_pass = "SuperSecretPass_987!"
+    secret_host = "ep-private-host-123.us-east-2.aws.neon.tech"
+    secret_db = "private_fraud_db"
+
+    monkeypatch.setenv('SECRET_KEY', 'A_VERY_SECURE_PRODUCTION_KEY_OF_AT_LEAST_32_CHARS_LONG!')
+    monkeypatch.setenv('REDIS_URL', 'rediss://default:SuperSecretRedisTok@private-upstash.upstash.io:6379')
+    monkeypatch.setenv(
+        'DATABASE_URL',
+        f"PostgreSQL+Psycopg_Async://{secret_user}:{secret_pass}@{secret_host}/{secret_db}?sslmode=require"
+    )
+
+    with caplog.at_level(logging.INFO):
+        app = create_app('production')
+
+    captured = capsys.readouterr()
+    combined_output = f"{caplog.text}\n{captured.out}"
+
+    assert app.config['SQLALCHEMY_DATABASE_URI'].startswith("postgresql://")
+    assert "[DatabaseConfig] Effective scheme='postgresql', SQLAlchemy dialect='sqlalchemy.dialects.postgresql.psycopg2.PGDialect_psycopg2'" in combined_output
+    for sensitive in (secret_user, secret_pass, secret_host, secret_db, "sslmode=require", "SuperSecretRedisTok", "private-upstash"):
+        assert sensitive not in combined_output
