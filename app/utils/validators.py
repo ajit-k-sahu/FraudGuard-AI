@@ -149,6 +149,40 @@ def validate_csv_file(file_storage, max_size: int = 16 * 1024 * 1024) -> Tuple[b
     return True, None, detected_encoding
 
 
+def _validate_non_negative_float(
+    data: Dict[str, Any],
+    field_name: str,
+    default_value: float,
+    max_value: Optional[float] = None,
+    default_on_blank: bool = False
+) -> Tuple[Optional[float], Optional[str]]:
+    """Validates an optional non-negative finite numeric field, using fallback only when omitted."""
+    if field_name not in data:
+        return default_value, None
+
+    raw = data.get(field_name)
+    if raw is None or (default_on_blank and isinstance(raw, str) and raw.strip() == ''):
+        return default_value, None
+
+    if isinstance(raw, bool):
+        return None, f"Invalid '{field_name}': Must be a valid numeric value."
+
+    if isinstance(raw, str) and raw.strip().lower() in ('nan', 'inf', '-inf', '+inf', 'infinity', '-infinity'):
+        return None, f"Invalid '{field_name}': Value cannot be NaN or Infinity."
+
+    try:
+        value = float(raw)
+        if math.isnan(value) or math.isinf(value):
+            return None, f"Invalid '{field_name}': Value cannot be NaN or Infinity."
+        if value < 0:
+            return None, f"Invalid '{field_name}': Must be a non-negative finite number."
+        if max_value is not None and value > max_value:
+            return None, f"Invalid '{field_name}': Value exceeds maximum limit of ${max_value:,.0f}."
+        return value, None
+    except (ValueError, TypeError):
+        return None, f"Invalid '{field_name}': Must be a valid numeric value."
+
+
 def _validate_category(
     data: Dict[str, Any],
     field_name: str,
@@ -252,30 +286,22 @@ def validate_transaction_payload(data: Any) -> Tuple[Optional[Dict[str, Any]], O
         return None, "Invalid 'account_age_days': Must be a valid integer."
 
     # 8. Previous Amount validation
-    prev_raw = data.get('previous_amount', 0.0)
-    if isinstance(prev_raw, str) and prev_raw.strip().lower() in ('nan', 'inf', '-inf'):
-        return None, "Invalid 'previous_amount': Value cannot be NaN or Infinity."
-    try:
-        prev_amount = float(prev_raw)
-        if math.isnan(prev_amount) or math.isinf(prev_amount) or prev_amount < 0:
-            return None, "Invalid 'previous_amount': Must be a non-negative finite number."
-    except (ValueError, TypeError):
-        return None, "Invalid 'previous_amount': Must be a valid numeric value."
+    prev_amount, err = _validate_non_negative_float(data, 'previous_amount', 0.0)
+    if err:
+        return None, err
 
     # 9. Balances validation
-    try:
-        old_bal = float(data.get('old_balance_orig', amount * 1.5))
-        if math.isnan(old_bal) or math.isinf(old_bal) or old_bal < 0:
-            old_bal = amount * 1.5
-    except (ValueError, TypeError):
-        old_bal = amount * 1.5
+    old_bal, err = _validate_non_negative_float(
+        data, 'old_balance_orig', amount * 1.5, max_value=100_000_000.0, default_on_blank=True
+    )
+    if err:
+        return None, err
 
-    try:
-        new_bal = float(data.get('new_balance_orig', 0.0))
-        if math.isnan(new_bal) or math.isinf(new_bal) or new_bal < 0:
-            new_bal = 0.0
-    except (ValueError, TypeError):
-        new_bal = 0.0
+    new_bal, err = _validate_non_negative_float(
+        data, 'new_balance_orig', 0.0, max_value=100_000_000.0, default_on_blank=True
+    )
+    if err:
+        return None, err
 
     # 10. Account Identifiers (strip, sanitize, bounded length)
     sender = str(data.get('sender_account', 'ACC-SENDER')).strip()[:64]

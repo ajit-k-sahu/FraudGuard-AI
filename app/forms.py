@@ -1,8 +1,19 @@
+import math
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileRequired, FileAllowed
 from wtforms import StringField, PasswordField, BooleanField, SubmitField, FloatField, SelectField, IntegerField
 from wtforms.validators import DataRequired, Email, Length, EqualTo, ValidationError, NumberRange, Optional
 from app.models import User
+
+
+def _validate_finite_non_negative(field_label):
+    """Rejects NaN, Infinity, or negative float values when an optional numeric field is supplied."""
+    def _validator(form, field):
+        if field.data is None:
+            return
+        if math.isnan(field.data) or math.isinf(field.data) or field.data < 0:
+            raise ValidationError(f"{field_label} must be a non-negative finite number.")
+    return _validator
 
 class LoginForm(FlaskForm):
     email = StringField('Email Address', validators=[
@@ -101,6 +112,18 @@ class TransactionAnalysisForm(FlaskForm):
         DataRequired(message="Previous amount is required."),
         NumberRange(min=0.0, max=10000000.0, message="Previous amount must be non-negative.")
     ], default=180.00)
+
+    old_balance_orig = FloatField('Origin Pre-Transaction Balance ($)', validators=[
+        Optional(),
+        _validate_finite_non_negative("Origin pre-transaction balance"),
+        NumberRange(min=0.0, max=100000000.0, message="Pre-transaction balance must be between $0 and $100,000,000.")
+    ])
+
+    new_balance_orig = FloatField('Origin Post-Transaction Balance ($)', validators=[
+        Optional(),
+        _validate_finite_non_negative("Origin post-transaction balance"),
+        NumberRange(min=0.0, max=100000000.0, message="Post-transaction balance must be between $0 and $100,000,000.")
+    ])
 
     submit = SubmitField('Analyze Transaction')
 

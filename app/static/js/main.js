@@ -44,6 +44,8 @@ document.addEventListener('DOMContentLoaded', function () {
       setFormField('frequency_24h', '2');
       setFormField('account_age_days', '520');
       setFormField('previous_amount', '55.00');
+      setFormField('old_balance_orig', '1450.00');
+      setFormField('new_balance_orig', '1385.00');
     });
   }
 
@@ -59,6 +61,8 @@ document.addEventListener('DOMContentLoaded', function () {
       setFormField('frequency_24h', '12');
       setFormField('account_age_days', '180');
       setFormField('previous_amount', '120.00');
+      setFormField('old_balance_orig', '42500.00');
+      setFormField('new_balance_orig', '0.00');
     });
   }
 
@@ -74,6 +78,8 @@ document.addEventListener('DOMContentLoaded', function () {
       setFormField('frequency_24h', '32');
       setFormField('account_age_days', '90');
       setFormField('previous_amount', '80.00');
+      setFormField('old_balance_orig', '1235.00');
+      setFormField('new_balance_orig', '285.00');
     });
   }
 
@@ -89,6 +95,8 @@ document.addEventListener('DOMContentLoaded', function () {
       setFormField('frequency_24h', '2');
       setFormField('account_age_days', '6');
       setFormField('previous_amount', '20.00');
+      setFormField('old_balance_orig', '16800.00');
+      setFormField('new_balance_orig', '0.00');
     });
   }
 

@@ -20,6 +20,16 @@ def analyze():
     result = None
 
     if form.validate_on_submit():
+        old_balance = (
+            form.old_balance_orig.data
+            if form.old_balance_orig.data is not None
+            else form.amount.data * 1.5
+        )
+        new_balance = (
+            form.new_balance_orig.data
+            if form.new_balance_orig.data is not None
+            else max(0.0, old_balance - form.amount.data)
+        )
         txn_data = {
             'amount': form.amount.data,
             'transaction_type': form.transaction_type.data,
@@ -31,8 +41,8 @@ def analyze():
             'frequency_24h': form.frequency_24h.data,
             'account_age_days': form.account_age_days.data,
             'previous_amount': form.previous_amount.data,
-            'old_balance_orig': form.amount.data * 1.5,
-            'new_balance_orig': max(0.0, (form.amount.data * 1.5) - form.amount.data)
+            'old_balance_orig': old_balance,
+            'new_balance_orig': new_balance
         }
 
         try:

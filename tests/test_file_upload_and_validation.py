@@ -516,3 +516,43 @@ def test_api_and_csv_alias_normalization_and_invalid_category_rejection(app, cli
 
     with app.app_context():
         assert Transaction.query.count() == count_before_bad
+
+
+def test_validate_transaction_payload_origin_balance_validation():
+    """Origin balance validation preserves omitted fallbacks, accepts valid/zero values, and rejects invalid inputs."""
+    # Omitted, None, and blank preserve exact fallback behavior
+    for payload in [
+        {'amount': 200.0},
+        {'amount': 200.0, 'old_balance_orig': None, 'new_balance_orig': None},
+        {'amount': 200.0, 'old_balance_orig': '', 'new_balance_orig': '  '},
+    ]:
+        cleaned, err = validate_transaction_payload(payload)
+        assert err is None
+        assert cleaned['old_balance_orig'] == pytest.approx(300.0)
+        assert cleaned['new_balance_orig'] == pytest.approx(0.0)
+
+    # Explicit valid & zero values are preserved
+    cleaned_zero, err_zero = validate_transaction_payload({
+        'amount': 200.0,
+        'old_balance_orig': 0.0,
+        'new_balance_orig': 0.0,
+    })
+    assert err_zero is None
+    assert cleaned_zero['old_balance_orig'] == pytest.approx(0.0)
+    assert cleaned_zero['new_balance_orig'] == pytest.approx(0.0)
+
+    cleaned_vals, err_vals = validate_transaction_payload({
+        'amount': 1200.0,
+        'old_balance_orig': '5432.10',
+        'new_balance_orig': '4232.10',
+    })
+    assert err_vals is None
+    assert cleaned_vals['old_balance_orig'] == pytest.approx(5432.10)
+    assert cleaned_vals['new_balance_orig'] == pytest.approx(4232.10)
+
+    # Invalid supplied balance values are rejected cleanly
+    for field in ('old_balance_orig', 'new_balance_orig'):
+        for bad_val in (-1.0, 'nan', 'inf', '-inf', float('nan'), float('inf'), 'abc', True, 100_000_001.0):
+            _, err = validate_transaction_payload({'amount': 100.0, field: bad_val})
+            assert err is not None
+            assert field in err.lower()

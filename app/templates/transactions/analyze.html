@@ -105,7 +105,7 @@
               {% for err in form.device.errors %}<div class="invalid-feedback">{{ err }}</div>{% endfor %}
             </div>
 
-            <div class="row g-3 mb-4">
+            <div class="row g-3 mb-3">
               <div class="col-md-4">
                 <label class="form-label form-label-fg">{{ form.frequency_24h.label.text }}</label>
                 {{ form.frequency_24h(class="form-control form-control-fg" + (" is-invalid" if form.frequency_24h.errors else ""), id="frequency_24h") }}
@@ -120,6 +120,19 @@
                 <label class="form-label form-label-fg">{{ form.previous_amount.label.text }}</label>
                 {{ form.previous_amount(class="form-control form-control-fg" + (" is-invalid" if form.previous_amount.errors else ""), id="previous_amount", step="0.01") }}
                 {% for err in form.previous_amount.errors %}<div class="invalid-feedback">{{ err }}</div>{% endfor %}
+              </div>
+            </div>
+
+            <div class="row g-3 mb-4">
+              <div class="col-md-6">
+                <label class="form-label form-label-fg" for="old_balance_orig">{{ form.old_balance_orig.label.text }}</label>
+                {{ form.old_balance_orig(class="form-control form-control-fg" + (" is-invalid" if form.old_balance_orig.errors else ""), id="old_balance_orig", step="0.01", min="0", placeholder="Optional (defaults to 1.5x amount)") }}
+                {% for err in form.old_balance_orig.errors %}<div class="invalid-feedback">{{ err }}</div>{% endfor %}
+              </div>
+              <div class="col-md-6">
+                <label class="form-label form-label-fg" for="new_balance_orig">{{ form.new_balance_orig.label.text }}</label>
+                {{ form.new_balance_orig(class="form-control form-control-fg" + (" is-invalid" if form.new_balance_orig.errors else ""), id="new_balance_orig", step="0.01", min="0", placeholder="Optional (auto-derived if omitted)") }}
+                {% for err in form.new_balance_orig.errors %}<div class="invalid-feedback">{{ err }}</div>{% endfor %}
               </div>
             </div>
 
