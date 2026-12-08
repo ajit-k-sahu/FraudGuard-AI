@@ -5,23 +5,24 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
 
 _PG_SCHEME_MAP = (
-    ("postgres://", "postgresql://"),
-    ("postgresql+psycopg://", "postgresql://"),
-    ("postgres+psycopg://", "postgresql://"),
-    ("postgresql+psycopg_async://", "postgresql://"),
-    ("postgres+psycopg_async://", "postgresql://"),
-    ("postgresql://", "postgresql://"),
+    ("postgres://", "postgresql+psycopg2://"),
+    ("postgresql://", "postgresql+psycopg2://"),
+    ("postgresql+psycopg://", "postgresql+psycopg2://"),
+    ("postgres+psycopg://", "postgresql+psycopg2://"),
+    ("postgresql+psycopg_async://", "postgresql+psycopg2://"),
+    ("postgres+psycopg_async://", "postgresql+psycopg2://"),
     ("postgresql+psycopg2://", "postgresql+psycopg2://"),
 )
 
 
 def normalize_database_url(url):
     """
-    Normalizes database connection URLs for SQLAlchemy compatibility with psycopg2-binary.
+    Normalizes database connection URLs for SQLAlchemy 2.0 and 2.1+ compatibility with psycopg2-binary.
     - Trims whitespace.
-    - Case-insensitively converts legacy 'postgres://' and Psycopg 3 ('postgresql+psycopg://',
-      'postgres+psycopg://', 'postgresql+psycopg_async://', 'postgres+psycopg_async://')
-      schemes to standard 'postgresql://' so SQLAlchemy resolves the Psycopg 2 dialect.
+    - Case-insensitively normalizes PostgreSQL and Psycopg 3 schemes ('postgres://', 'postgresql://',
+      'postgresql+psycopg://', 'postgres+psycopg://', 'postgresql+psycopg_async://',
+      'postgres+psycopg_async://') to explicit 'postgresql+psycopg2://' so SQLAlchemy always
+      resolves PGDialect_psycopg2 (preventing SQLAlchemy 2.1 from defaulting to Psycopg 3).
     - Preserves explicit 'postgresql+psycopg2://' driver specifications and all query parameters.
     """
     if not url:

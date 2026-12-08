@@ -28,16 +28,17 @@ from config import normalize_database_url, Config, DevelopmentConfig, TestingCon
 
 
 def test_normalize_database_url_converts_legacy_postgres_scheme():
-    """Test 1: Normalizes legacy 'postgres://' scheme to SQLAlchemy-standard 'postgresql://'."""
+    """Test 1: Normalizes legacy 'postgres://' scheme to explicit 'postgresql+psycopg2://'."""
     raw = "postgres://fraudguard_user:secret123@db.render.internal:5432/fraudguard_db"
-    expected = "postgresql://fraudguard_user:secret123@db.render.internal:5432/fraudguard_db"
+    expected = "postgresql+psycopg2://fraudguard_user:secret123@db.render.internal:5432/fraudguard_db"
     assert normalize_database_url(raw) == expected
 
 
 def test_normalize_database_url_preserves_standard_postgresql():
-    """Test 2: Preserves standard 'postgresql://' scheme untouched."""
+    """Test 2: Normalizes bare 'postgresql://' scheme to explicit 'postgresql+psycopg2://'."""
     raw = "postgresql://fraudguard_user:secret123@db.render.internal:5432/fraudguard_db"
-    assert normalize_database_url(raw) == raw
+    expected = "postgresql+psycopg2://fraudguard_user:secret123@db.render.internal:5432/fraudguard_db"
+    assert normalize_database_url(raw) == expected
 
 
 def test_normalize_database_url_preserves_driver_subscheme():
@@ -49,7 +50,7 @@ def test_normalize_database_url_preserves_driver_subscheme():
 def test_normalize_database_url_strips_whitespace():
     """Test 4: Trims leading and trailing whitespace and newline characters."""
     raw = "   \n postgres://user:pass@host:5432/dbname \t  \n"
-    expected = "postgresql://user:pass@host:5432/dbname"
+    expected = "postgresql+psycopg2://user:pass@host:5432/dbname"
     assert normalize_database_url(raw) == expected
 
 
@@ -131,11 +132,11 @@ def test_production_startup_halts_when_unsupported_scheme_used(monkeypatch):
 
 
 def test_normalized_postgres_url_satisfies_production_validation():
-    """Test 13: Legacy 'postgres://' URL normalizes and satisfies production scheme checks."""
+    """Test 13: Legacy 'postgres://' URL normalizes to 'postgresql+psycopg2://' and satisfies production checks."""
     legacy_url = "postgres://fraudguard_user:password123@db-host.com:5432/fraudguard_db"
     normalized = normalize_database_url(legacy_url)
 
-    assert normalized.startswith("postgresql://")
+    assert normalized.startswith("postgresql+psycopg2://")
     assert not normalized.startswith("postgres://")
     assert "sqlite" not in normalized
 
@@ -181,11 +182,11 @@ def test_migration_sql_postgres_syntax_compatibility():
 
 
 def test_normalize_database_url_converts_psycopg3_schemes_to_psycopg2():
-    """Test 18: Converts postgresql+psycopg:// and postgres+psycopg:// to postgresql:// while preserving params."""
+    """Test 18: Converts postgresql+psycopg:// and postgres+psycopg:// to postgresql+psycopg2:// while preserving params."""
     query = "?sslmode=require&channel_binding=require"
     raw_pg3 = f"  postgresql+psycopg://neon_user:p%40ssword@ep-cool-fog-123.us-east-2.aws.neon.tech:5432/fraudguard_db{query} \n"
     raw_pg3_short = f"postgres+psycopg://neon_user:p%40ssword@ep-cool-fog-123.us-east-2.aws.neon.tech:5432/fraudguard_db{query}"
-    expected = f"postgresql://neon_user:p%40ssword@ep-cool-fog-123.us-east-2.aws.neon.tech:5432/fraudguard_db{query}"
+    expected = f"postgresql+psycopg2://neon_user:p%40ssword@ep-cool-fog-123.us-east-2.aws.neon.tech:5432/fraudguard_db{query}"
 
     assert normalize_database_url(raw_pg3) == expected
     assert normalize_database_url(raw_pg3_short) == expected
@@ -200,6 +201,7 @@ def test_sqlalchemy_resolves_normalized_psycopg3_url_to_psycopg2_dialect():
     from sqlalchemy.engine.url import make_url
 
     for raw in (
+        "postgresql://user:secret@ep-host.neon.tech/neondb?sslmode=require",
         "postgresql+psycopg://user:secret@ep-host.neon.tech/neondb?sslmode=require",
         "postgres+psycopg://user:secret@ep-host.neon.tech/neondb?sslmode=require",
         "postgres://user:secret@ep-host.neon.tech/neondb?sslmode=require",
@@ -207,7 +209,7 @@ def test_sqlalchemy_resolves_normalized_psycopg3_url_to_psycopg2_dialect():
     ):
         parsed = make_url(normalize_database_url(raw))
         assert parsed.get_dialect().__name__ == 'PGDialect_psycopg2'
-        assert parsed.drivername in ('postgresql', 'postgresql+psycopg2')
+        assert parsed.drivername == 'postgresql+psycopg2'
 
 
 def test_production_config_normalizes_psycopg3_url_before_db_init(monkeypatch):
@@ -217,13 +219,13 @@ def test_production_config_normalizes_psycopg3_url_before_db_init(monkeypatch):
     monkeypatch.setenv('SECRET_KEY', 'A_VERY_SECURE_PRODUCTION_KEY_OF_AT_LEAST_32_CHARS_LONG!')
     monkeypatch.setenv('REDIS_URL', 'rediss://default:token123@example.upstash.io:6379')
 
-    for scheme in ('postgresql+psycopg', 'postgres+psycopg'):
+    for scheme in ('postgresql', 'postgres', 'postgresql+psycopg', 'postgres+psycopg'):
         raw_url = f"{scheme}://neon_user:secret123@ep-test.aws.neon.tech/neondb?sslmode=require"
         monkeypatch.setenv('DATABASE_URL', raw_url)
 
         app = create_app('production')
         assert app.config['SQLALCHEMY_DATABASE_URI'] == (
-            "postgresql://neon_user:secret123@ep-test.aws.neon.tech/neondb?sslmode=require"
+            "postgresql+psycopg2://neon_user:secret123@ep-test.aws.neon.tech/neondb?sslmode=require"
         )
 
 
@@ -232,15 +234,15 @@ def test_normalize_database_url_handles_case_and_psycopg_async_variants():
     suffix = "NeonUser:MixedCasePass99!@ep-cool-fog.neon.tech/prod_db?sslmode=require"
     for raw in (
         f"POSTGRES://{suffix}",
+        f"POSTGRESQL://{suffix}",
         f"PostgreSQL+Psycopg://{suffix}",
         f"POSTGRESQL+PSYCOPG://{suffix}",
         f"postgres+psycopg_async://{suffix}",
         f"postgresql+psycopg_async://{suffix}",
         f"PostgreSQL+Psycopg_Async://{suffix}",
+        f"POSTGRESQL+PSYCOPG2://{suffix}",
     ):
-        assert normalize_database_url(raw) == f"postgresql://{suffix}"
-
-    assert normalize_database_url(f"POSTGRESQL+PSYCOPG2://{suffix}") == f"postgresql+psycopg2://{suffix}"
+        assert normalize_database_url(raw) == f"postgresql+psycopg2://{suffix}"
 
 
 def test_startup_diagnostic_logs_dialect_without_exposing_secrets(monkeypatch, caplog, capsys):
@@ -266,7 +268,38 @@ def test_startup_diagnostic_logs_dialect_without_exposing_secrets(monkeypatch, c
     captured = capsys.readouterr()
     combined_output = f"{caplog.text}\n{captured.out}"
 
-    assert app.config['SQLALCHEMY_DATABASE_URI'].startswith("postgresql://")
-    assert "[DatabaseConfig] Effective scheme='postgresql', SQLAlchemy dialect='sqlalchemy.dialects.postgresql.psycopg2.PGDialect_psycopg2'" in combined_output
+    assert app.config['SQLALCHEMY_DATABASE_URI'].startswith("postgresql+psycopg2://")
+    assert "[DatabaseConfig] Effective scheme='postgresql+psycopg2', SQLAlchemy dialect='sqlalchemy.dialects.postgresql.psycopg2.PGDialect_psycopg2'" in combined_output
     for sensitive in (secret_user, secret_pass, secret_host, secret_db, "sslmode=require", "SuperSecretRedisTok", "private-upstash"):
         assert sensitive not in combined_output
+
+
+def test_sqlalchemy_21_default_dialect_change_still_resolves_psycopg2(monkeypatch):
+    """Test 23: Simulates SQLAlchemy 2.1 defaulting bare postgresql:// to Psycopg 3 and verifies explicit psycopg2 wins."""
+    import sqlalchemy.dialects as dialects
+    import sqlalchemy.dialects.postgresql as pg
+    from sqlalchemy.engine.url import make_url
+    from app import create_app
+
+    # Simulate SQLAlchemy 2.1 where bare 'postgresql://' defaults to PGDialect_psycopg
+    monkeypatch.setitem(dialects.registry.impls, 'postgresql', lambda: pg.psycopg.dialect)
+    assert make_url("postgresql://u:p@h/db").get_dialect() is pg.psycopg.dialect
+
+    # Normalized URL forces explicit 'postgresql+psycopg2://' so SQLAlchemy 2.1 still loads PGDialect_psycopg2
+    normalized = normalize_database_url("postgresql://u:p@ep-host.neon.tech/db?sslmode=require")
+    assert normalized.startswith("postgresql+psycopg2://")
+    assert make_url(normalized).get_dialect() is pg.psycopg2.dialect
+
+    monkeypatch.setenv('SECRET_KEY', 'A_VERY_SECURE_PRODUCTION_KEY_OF_AT_LEAST_32_CHARS_LONG!')
+    monkeypatch.setenv('REDIS_URL', 'rediss://default:token123@example.upstash.io:6379')
+    monkeypatch.setenv('DATABASE_URL', 'postgresql://u:p@ep-host.neon.tech/db?sslmode=require')
+    app = create_app('production')
+    assert app.config['SQLALCHEMY_DATABASE_URI'].startswith("postgresql+psycopg2://")
+
+
+def test_requirements_pins_sqlalchemy_20_series():
+    """Test 24: requirements.txt pins SQLAlchemy to the tested 2.0.x minor series alongside Flask-SQLAlchemy."""
+    with open('requirements.txt', 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    assert re.search(r'^SQLAlchemy\s*>=2\.0\.0,<2\.1\b', content, re.MULTILINE) is not None

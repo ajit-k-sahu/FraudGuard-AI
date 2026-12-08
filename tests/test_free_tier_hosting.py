@@ -183,11 +183,11 @@ def test_ml_artifacts_committed_and_loadable():
 
 
 def test_neon_postgresql_url_normalization():
-    """Test 15: normalize_database_url handles Neon postgres:// and preserves sslmode."""
+    """Test 15: normalize_database_url handles Neon postgres:// -> postgresql+psycopg2:// and preserves sslmode."""
     neon_url = "postgres://alex:secret123@ep-cool-fog-123456.us-east-2.aws.neon.tech/fraudguard?sslmode=require"
     normalized = normalize_database_url(neon_url)
 
-    assert normalized.startswith("postgresql://")
+    assert normalized.startswith("postgresql+psycopg2://")
     assert "sslmode=require" in normalized
     assert "secret123" in normalized
 
