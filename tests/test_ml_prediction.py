@@ -178,3 +178,152 @@ def test_generate_explanations_handles_unvalidated_alias_inputs():
         PredictionService.generate_explanations(alias_payload, 0.90, 'High')
         == PredictionService.generate_explanations(canonical_payload, 0.90, 'High')
     )
+
+
+def _mock_pipeline_probability(monkeypatch, prob_value):
+    """Installs a temporary pipeline stub returning an exact fraud probability."""
+    import numpy as np
+    ml_instance = MLService.get_instance()
+
+    class StubPipeline:
+        def predict_proba(self, df_input):
+            return np.array([[1.0 - prob_value, prob_value]], dtype=float)
+
+    monkeypatch.setattr(ml_instance, 'pipeline', StubPipeline())
+
+
+@pytest.mark.parametrize(
+    'prob,expected_risk,expected_fraud,expected_alert_severity',
+    [
+        (0.2999, 'Low', False, None),
+        (0.30, 'Medium', False, 'Medium'),
+        (0.50, 'Medium', False, 'Medium'),
+        (0.6999, 'Medium', False, 'Medium'),
+        (0.70, 'High', True, 'Critical'),
+        (0.95, 'High', True, 'Critical'),
+    ],
+)
+def test_risk_and_fraud_threshold_boundaries(
+    app, monkeypatch, prob, expected_risk, expected_fraud, expected_alert_severity
+):
+    """Default risk tiers (0.30 / 0.70) and is_fraud_predicted must align at every boundary."""
+    _mock_pipeline_probability(monkeypatch, prob)
+    payload = {
+        'amount': 250.0,
+        'transaction_type': 'Transfer',
+        'channel': 'Mobile Banking',
+        'location': 'Domestic',
+        'device': 'Mobile App (Recognized)',
+        'frequency_24h': 2,
+        'account_age_days': 365,
+        'previous_amount': 200.0,
+    }
+
+    with app.app_context():
+        _, pred, alert = PredictionService.predict_transaction(payload, auto_commit=False)
+        assert pred.fraud_probability == pytest.approx(prob)
+        assert pred.risk_level == expected_risk
+        assert pred.is_fraud_predicted is expected_fraud
+        if expected_alert_severity is None:
+            assert alert is None
+        else:
+            assert alert is not None
+            assert alert.severity == expected_alert_severity
+
+
+def test_custom_risk_thresholds_control_is_fraud_and_risk_tiers(app, monkeypatch):
+    """Custom RISK_THRESHOLD_LOW and RISK_THRESHOLD_HIGH govern both risk_level and is_fraud_predicted."""
+    payload = {
+        'amount': 300.0,
+        'transaction_type': 'Payment',
+        'channel': 'Mobile Banking',
+        'location': 'Domestic',
+        'device': 'Mobile App (Recognized)',
+        'frequency_24h': 1,
+        'account_age_days': 400,
+        'previous_amount': 250.0,
+    }
+
+    orig_low = app.config.get('RISK_THRESHOLD_LOW')
+    orig_high = app.config.get('RISK_THRESHOLD_HIGH')
+    try:
+        with app.app_context():
+            # Lower custom thresholds: 0.20 / 0.60
+            app.config['RISK_THRESHOLD_LOW'] = 0.20
+            app.config['RISK_THRESHOLD_HIGH'] = 0.60
+
+            _mock_pipeline_probability(monkeypatch, 0.1999)
+            _, pred_low, _ = PredictionService.predict_transaction(payload, auto_commit=False)
+            assert pred_low.risk_level == 'Low'
+            assert pred_low.is_fraud_predicted is False
+
+            _mock_pipeline_probability(monkeypatch, 0.5999)
+            _, pred_med, _ = PredictionService.predict_transaction(payload, auto_commit=False)
+            assert pred_med.risk_level == 'Medium'
+            assert pred_med.is_fraud_predicted is False
+
+            _mock_pipeline_probability(monkeypatch, 0.60)
+            _, pred_high, _ = PredictionService.predict_transaction(payload, auto_commit=False)
+            assert pred_high.risk_level == 'High'
+            assert pred_high.is_fraud_predicted is True
+
+            # Higher custom high-risk threshold (0.85) must NOT hardcode 0.70
+            app.config['RISK_THRESHOLD_LOW'] = 0.25
+            app.config['RISK_THRESHOLD_HIGH'] = 0.85
+
+            _mock_pipeline_probability(monkeypatch, 0.75)
+            _, pred_strict_med, _ = PredictionService.predict_transaction(payload, auto_commit=False)
+            assert pred_strict_med.risk_level == 'Medium'
+            assert pred_strict_med.is_fraud_predicted is False
+
+            _mock_pipeline_probability(monkeypatch, 0.85)
+            _, pred_strict_high, _ = PredictionService.predict_transaction(payload, auto_commit=False)
+            assert pred_strict_high.risk_level == 'High'
+            assert pred_strict_high.is_fraud_predicted is True
+    finally:
+        app.config['RISK_THRESHOLD_LOW'] = orig_low
+        app.config['RISK_THRESHOLD_HIGH'] = orig_high
+
+
+def test_dashboard_statistics_consistent_with_high_risk_fraud_classification(app, monkeypatch):
+    """Dashboard summary and chart fraud counts must match High-risk counts and exclude Medium-risk predictions."""
+    from app.models import User
+    from app.services.analytics_service import AnalyticsService
+
+    with app.app_context():
+        isolated_user = User(name='Threshold Check', email='thresh@test.com', role='user')
+        isolated_user.set_password('ThreshPass123!')
+        from app.extensions import db
+        db.session.add(isolated_user)
+        db.session.commit()
+        user_id = isolated_user.id
+
+        base_payload = {
+            'amount': 400.0,
+            'transaction_type': 'Transfer',
+            'channel': 'Mobile Banking',
+            'location': 'Domestic',
+            'device': 'Mobile App (Recognized)',
+            'frequency_24h': 2,
+            'account_age_days': 365,
+            'previous_amount': 350.0,
+        }
+
+        for prob in (0.15, 0.55, 0.68, 0.70, 0.92):
+            _mock_pipeline_probability(monkeypatch, prob)
+            PredictionService.predict_transaction(base_payload, user_id=user_id, auto_commit=True)
+
+        summary = AnalyticsService.get_dashboard_summary(user_id=user_id, is_admin=False)
+        charts = AnalyticsService.get_chart_data(user_id=user_id, is_admin=False)
+
+        assert summary['total_analyzed'] == 5
+        assert summary['low_risk_count'] == 1
+        assert summary['medium_risk_count'] == 2
+        assert summary['suspicious_count'] == 2
+        assert summary['high_risk_count'] == 2
+        assert summary['fraud_count'] == summary['high_risk_count'] == 2
+        assert summary['legitimate_count'] == summary['low_risk_count'] + summary['medium_risk_count'] == 3
+        assert summary['fraud_rate'] == pytest.approx(40.0)
+
+        assert charts['risk_distribution']['values'] == [1, 2, 2]
+        assert charts['outcome_distribution']['values'] == [3, 2]

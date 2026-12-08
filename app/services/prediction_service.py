@@ -95,8 +95,8 @@ class PredictionService:
         txn_data = cleaned_data
 
         # Extract config thresholds
-        low_thresh = current_app.config.get('RISK_THRESHOLD_LOW', 0.30) if current_app else 0.30
-        high_thresh = current_app.config.get('RISK_THRESHOLD_HIGH', 0.70) if current_app else 0.70
+        low_thresh = float(current_app.config.get('RISK_THRESHOLD_LOW', 0.30)) if current_app else 0.30
+        high_thresh = float(current_app.config.get('RISK_THRESHOLD_HIGH', 0.70)) if current_app else 0.70
 
         # Construct single-row DataFrame for pipeline
         df_input = pd.DataFrame([{
@@ -115,7 +115,7 @@ class PredictionService:
         # Predict probability
         pipeline = ml.pipeline
         prob = float(pipeline.predict_proba(df_input)[0, 1])
-        is_fraud = bool(prob >= 0.50)
+        is_fraud = bool(prob >= high_thresh)
 
         # Stratify Risk
         if prob >= high_thresh:
